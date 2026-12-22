@@ -36,3 +36,21 @@ def test_model_refresh_with_mock_server(tmp_path):
         cached = read_cache(path)
         assert cached is not None and cached[1] == catalog
     asyncio.run(run())
+
+
+def test_cancellation_during_thread_start_is_forwarded(tmp_path):
+    async def run():
+        script = Path(__file__).parents[1] / 'fixtures' / 'mock_cancel_server.py'
+        worker = CodexAppServer((sys.executable, str(script)))
+        await worker.start()
+        try:
+            async def emit(kind, payload):
+                pass
+            running = asyncio.create_task(worker.run('request', tmp_path, 'mock', 'medium', emit))
+            await asyncio.sleep(.03)
+            await worker.cancel()
+            result = await asyncio.wait_for(running, 2)
+            assert result.status == 'cancelled'
+        finally:
+            await worker.close()
+    asyncio.run(run())

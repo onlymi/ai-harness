@@ -10,10 +10,10 @@
 | 3 모델 레지스트리·데이터 모델 | Partially Implemented | Mock Verified: 설정, 서버 ID/effort 교집합, Pydantic 계획·결과·이벤트. 실제 서버 모델은 Blocked by Environment; 확인 전 후보 비활성 유지. |
 | 4 Ollama·Planner | Partially Implemented | Mock Verified: 단일 provider 호출, schema, JSON 오류, 원본 요청과 제약. 실제 qwen3:8b Structured Output·요청 유형별 품질은 미검증이며 실추론은 별도 승인 필요. |
 | 5 계획 검증·순서 | Partially Implemented | Mock Verified: 모델·target·ID·DAG·task 수·경로 검증 및 순차 순서. 실행 직전 모델 서버 상태 갱신과 전체 예외 경로 검증 필요. |
-| 6 Codex Worker | Partially Implemented | Mock Verified: stdio 초기화, model/list, task별 thread/turn, 승인 ID, 출력, 토큰. 취소 경쟁 상태·비정상 종료·모든 승인 변형 검증 미완료. 실제 App Server는 Blocked by Environment. |
+| 6 Codex Worker | Partially Implemented | Mock Verified: stdio 초기화, model/list, task별 thread/turn, 승인 ID, 출력, 토큰. thread 시작 중 취소는 Mock 검증 완료. 비정상 종료·모든 승인 변형 검증 미완료. 실제 App Server는 Blocked by Environment. |
 | 7 Service·승인·대기열 | Partially Implemented | Mock Verified: 승인 전 실행 차단, 계획 재검증, 단일 planner 호출, 선행 결과·실패 시 중단, 대기열 스냅샷. 취소·실패 후 큐 정책, 오류 시 기록 및 실제 서비스 통합 검증 필요. |
 | 8 CLI·TUI | Partially Implemented | Mock Verified: `cx`, `plan`, `run`, `models`, `config`, `stats`, 기본 TUI·승인 및 오프라인 `/help`·`/models`·`/project`·`/queue`. 실제 Mac CLI `--help`, `models`는 사용자 확인. 나머지 slash 명령, 마우스 승인·드래그 복사·크기 조절·UI 실제 검증 미완료. |
-| 9 토큰·기록 | Partially Implemented | Mock Verified: 누적 이벤트 스냅샷, 작업 결과·프로젝트별 JSON/JSONL, 비밀 가능성이 있는 원문 생략. 계획 실패/취소 및 모든 예외 경로 기록, 모델별 합계와 실제 토큰 의미 검증 필요. |
+| 9 토큰·기록 | Partially Implemented | Mock Verified: 누적 이벤트 스냅샷, 작업 결과·프로젝트별 JSON/JSONL, 비밀 가능성이 있는 원문 생략. 계획 실패 기록은 Mock 검증 완료. 취소 및 모든 예외 경로 기록, 모델별 합계와 실제 토큰 의미 검증 필요. |
 | 10 통합·문서 | Partially Implemented | Mock Verified: Mock Provider→계획→승인→Mock Server→결과 기록. 실제 Ollama·App Server·권한·모델 적용·TUI 대화는 미검증. 전체 TUI 연동 E2E·wheel·verification 문서 필요. |
 
 ## 최근 변경 및 검증
@@ -21,5 +21,7 @@
 - Context 설정의 제외 규칙을 계획과 task별 Context 수집에 연결하고 해당 target의 AGENTS 지시만 Worker에 전달한다. 변경: `application/service.py`, `cli/app.py`, `tests/integration/test_service.py`.
 - 기존 모델 조회는 `cx models --refresh`, TUI `/models refresh`에서 실제 서버의 ID·모델명·effort를 조회한다. 실행 후보는 활성 설정과 서버의 정확한 일치만 허용한다. 캐시는 조회용이며 실행 시 다시 확인한다.
 - 기존 실행 기록은 프롬프트·출력·명령·권한 상세 대신 제한된 메타데이터를 저장한다. 저장된 계획은 재실행용이 아니다.
-- 현재 Mock 테스트: pytest 30개 통과, Pyright 오류 0개. 사용자가 일반 Mac 터미널에서 `cx --help`, `cx models`를 확인했다. 실제 추론, App Server의 model/list 및 권한 처리는 확인하지 않았다.
+- 현재 Mock 테스트: pytest 32개 통과, Pyright 오류 0개. 사용자가 일반 Mac 터미널에서 `cx --help`, `cx models`를 확인했다. 실제 추론, App Server의 model/list 및 권한 처리는 확인하지 않았다.
 - 이 샌드박스에서 App Server는 Codex 상태 DB 접근 거부로 시작되지 않았다. 기존 샌드박스 외 실행 요청은 `sandbox_approval: false`에 의해 자동 거절되었다. 동일 권한 요청을 반복하지 않는다.
+
+- Worker thread 시작 중 취소 요청을 보존해 turn ID 확인 후 interrupt한다. 계획 실패는 사용자 원문 없이 상태·확인 가능한 사용량과 경과 시간으로 기록한다. 변경: `workers/codex_app_server.py`, `application/service.py`, 관련 Mock 테스트. 설정 기본 Ollama 모델은 요청된 `qwen3:8b`이며 설치와 추론은 미검증이다.

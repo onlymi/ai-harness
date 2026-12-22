@@ -4,6 +4,7 @@ import asyncio
 from dataclasses import asdict, dataclass
 from pathlib import Path
 import json
+import time
 from typing import Any, Awaitable, Callable
 from uuid import uuid4
 from ai_harness.context.manager import collect_context
@@ -63,6 +64,7 @@ class ApplicationService:
         plan_id, run_id = uuid4().hex, uuid4().hex
         shell = PreparedPlan(request, project.root, project_id, plan_id, run_id, '', {})
         await self._emit('PlanningStarted', shell)
+        started_at = time.monotonic()
         try:
             await self._emit('ModelAvailabilityChecked', shell, available=len(self.models))
             if not self.models:
@@ -73,6 +75,9 @@ class ApplicationService:
             await self._emit('BackboneStarted', shell)
             plan, usage = await asyncio.to_thread(self.planner.plan, prompt)
         except Exception as exc:
+            if self.tracker:
+                self.tracker.write(project_id, run_id, 'result.json', {'status': 'planning_failed', 'tasks': []})
+                self.tracker.write(project_id, run_id, 'usage.json', {'planning': {'duration_seconds': time.monotonic() - started_at, 'input_tokens': None, 'output_tokens': None}, 'tasks': {}})
             await self._emit('PlanningFailed', shell, error=str(exc))
             raise
         usage = {key: value for key, value in usage.items() if key in ('input_tokens', 'output_tokens', 'duration_seconds') and (value is None or type(value) in (int, float))}
@@ -80,6 +85,9 @@ class ApplicationService:
         try:
             self._validate(prepared, plan)
         except Exception as exc:
+            if self.tracker:
+                self.tracker.write(project_id, run_id, 'result.json', {'status': 'validation_failed', 'tasks': []})
+                self.tracker.write(project_id, run_id, 'usage.json', {'planning': usage, 'tasks': {}})
             await self._emit('PlanValidationFailed', prepared, error=str(exc))
             raise
         if self.tracker:

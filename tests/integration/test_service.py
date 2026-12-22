@@ -178,3 +178,22 @@ def test_task_receives_only_its_scoped_context_and_exclusions(tmp_path):
         assert 'frontend rules' not in prompt and 'backend rules' not in prompt
         assert worker.calls[0][1] == (tmp_path / 'frontend').resolve()
     asyncio.run(run())
+
+
+def test_planning_failure_saves_safe_record(tmp_path):
+    from ai_harness.tracking.run_tracker import RunTracker
+    async def run():
+        (tmp_path / '.harness.toml').write_text('[project]\nname="X"\n[targets.shared]\npath="."\n')
+        system = tmp_path / 'prompt'
+        system.write_text('system')
+        async def sink(event):
+            pass
+        service = ApplicationService(Planner(Provider(), system), Worker(), {}, sink, tracker=RunTracker(tmp_path / 'runs'))
+        with pytest.raises(ValueError):
+            await service.prepare(Request(tmp_path, 'secret content'))
+        records = list((tmp_path / 'runs').glob('*/*/result.json'))
+        assert len(records) == 1 and json.loads(records[0].read_text())['status'] == 'planning_failed'
+        usage = json.loads((records[0].parent / 'usage.json').read_text())
+        assert usage['planning']['input_tokens'] is None
+        assert 'secret content' not in ''.join(p.read_text() for p in records[0].parent.iterdir())
+    asyncio.run(run())

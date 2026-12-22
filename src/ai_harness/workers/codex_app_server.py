@@ -20,6 +20,8 @@ class CodexAppServer:
         self.pending: dict[str | int, tuple[str, dict[str, Any]]] = {}
         self.thread_id: str | None = None
         self.turn_id: str | None = None
+        self._active = False
+        self._cancel_requested = False
 
     async def _handle(self, message: dict[str, Any]) -> None:
         await self.messages.put(message)
@@ -78,9 +80,15 @@ class CodexAppServer:
 
     async def run(self, prompt: str, cwd: Path, model: str, effort: str, emit: EventCallback) -> WorkerResult:
         rpc = self._rpc()
-        if self.thread_id is not None:
+        if self._active:
             raise RuntimeError('Only one task may run at a time')
-        opened = await rpc.request('thread/start', {'cwd': str(cwd.resolve(strict=True)), 'model': model, 'approvalPolicy': 'on-request', 'approvalsReviewer': 'user'})
+        self._active = True
+        self._cancel_requested = False
+        try:
+            opened = await rpc.request('thread/start', {'cwd': str(cwd.resolve(strict=True)), 'model': model, 'approvalPolicy': 'on-request', 'approvalsReviewer': 'user'})
+        except BaseException:
+            self._active = False
+            raise
         self.thread_id = opened['thread']['id']
         effective_model = opened.get('model')
         # thread defaults do not prove the override applied to the turn.
@@ -90,6 +98,8 @@ class CodexAppServer:
         try:
             started = await rpc.request('turn/start', {'threadId': self.thread_id, 'input': [{'type': 'text', 'text': prompt}], 'model': model, 'effort': effort})
             self.turn_id = started['turn']['id']
+            if self._cancel_requested:
+                await self.cancel()
             while True:
                 message = await self._next()
                 method = message.get('method')
@@ -129,6 +139,8 @@ class CodexAppServer:
             self.pending.clear()
             self.thread_id = None
             self.turn_id = None
+            self._active = False
+            self._cancel_requested = False
 
     async def respond(self, request_id: str | int, decision: str) -> None:
         if request_id not in self.pending:
@@ -149,6 +161,8 @@ class CodexAppServer:
         del self.pending[request_id]
 
     async def cancel(self) -> None:
+        if self._active:
+            self._cancel_requested = True
         if self.thread_id and self.turn_id:
             await self._rpc().request('turn/interrupt', {'threadId': self.thread_id, 'turnId': self.turn_id})
 

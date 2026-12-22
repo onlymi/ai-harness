@@ -15,7 +15,7 @@ routing_mode = "auto"
 
 [ollama]
 base_url = "http://127.0.0.1:11434"
-model = "qwen3:4b"
+model = "qwen3:8b"
 timeout = 120
 temperature = 0.0
 num_ctx = 8192
