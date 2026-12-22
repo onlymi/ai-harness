@@ -1,0 +1,3 @@
+# Codex app-server investigation
+
+Locally installed version: `codex-cli 0.179.0`. `codex app-server generate-json-schema` generated a protocol bundle successfully without model inference. The reference worker uses `initialize`, `initialized`, `thread/start`, `turn/start`, and `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, and `item/permissions/requestApproval`. These are reference observations, not yet a tested implementation. Actual model availability, permission decisions, cancellation, effective model/effort, and end-to-end app-server execution are not yet verified.
