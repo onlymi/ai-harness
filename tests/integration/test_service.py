@@ -149,3 +149,32 @@ def test_no_active_model_or_invalid_model_never_calls_planner_or_worker(tmp_path
             await service.prepare(Request(tmp_path, 'request', model='invalid', effort='medium'))
         assert provider.calls == 0 and not worker.calls
     asyncio.run(run())
+
+
+def test_task_receives_only_its_scoped_context_and_exclusions(tmp_path):
+    async def run():
+        (tmp_path / 'frontend').mkdir()
+        (tmp_path / 'backend').mkdir()
+        (tmp_path / '.harness.toml').write_text('[project]\nname="X"\n[targets.frontend]\npath="frontend"\n[targets.backend]\npath="backend"\n')
+        (tmp_path / 'AGENTS.md').write_text('project rules')
+        (tmp_path / 'frontend' / 'AGENTS.md').write_text('frontend rules')
+        (tmp_path / 'backend' / 'AGENTS.md').write_text('backend rules')
+        system = tmp_path / 'prompt'
+        system.write_text('system')
+        class TargetProvider:
+            def generate(self, system, user, schema):
+                row = task('T1', [])
+                row['target'] = 'frontend'
+                return json.dumps(dict(schema_version='1.0', status='ready', goal='goal', requirements=[dict(requirement_id='R1', description='req')], clarification_questions=[], tasks=[row])), {}
+        worker = Worker()
+        async def sink(event):
+            pass
+        service = ApplicationService(Planner(TargetProvider(), system), worker, {'mock': {'medium'}}, sink, context_exclude=('frontend/AGENTS.md',))
+        prepared = await service.prepare(Request(tmp_path, 'request'))
+        await service.approve(prepared)
+        await service.execute(prepared)
+        prompt = worker.calls[0][0]
+        assert 'project rules' in prompt
+        assert 'frontend rules' not in prompt and 'backend rules' not in prompt
+        assert worker.calls[0][1] == (tmp_path / 'frontend').resolve()
+    asyncio.run(run())

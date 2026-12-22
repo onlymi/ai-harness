@@ -37,7 +37,7 @@ async def setup(sink):
         catalog = [ServerModel(row['id'], row['model'], row['displayName'], tuple(row['efforts'])) for row in raw]
         save_cache(MODEL_CACHE, catalog)
         models = routing_models(load_registry(ROOT / 'config' / 'models.json'), catalog)
-        return ApplicationService(make_planner(), worker, models, sink, max_tasks=settings.max_tasks, context_budget=settings.context_budget, tracker=RunTracker(settings.storage_path)), worker
+        return ApplicationService(make_planner(), worker, models, sink, max_tasks=settings.max_tasks, context_budget=settings.context_budget, context_exclude=settings.context_exclude, tracker=RunTracker(settings.storage_path)), worker
     except BaseException:
         await worker.close()
         raise
