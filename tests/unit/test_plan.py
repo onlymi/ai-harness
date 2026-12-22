@@ -24,3 +24,20 @@ class PlanTests(unittest.TestCase):
             plan.tasks[1].dependencies.clear()
             with self.assertRaisesRegex(ValueError, 'model or effort'):
                 validate_plan(plan, project, {'model': {'high'}}, max_tasks=5)
+
+    def test_invalid_plan_and_constraints(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.harness.toml').write_text('[project]\nname="X"\n[targets.shared]\npath="."\n')
+            project = load_project(root)
+            raw = dict(schema_version='1.0', status='ready', goal='goal', requirements=[dict(requirement_id='R1', description='req')], clarification_questions=[], tasks=[task('T1', [])])
+            plan = ExecutionPlan.model_validate(raw)
+            with self.assertRaisesRegex(ValueError, 'constraint'):
+                validate_plan(plan, project, {'model': {'medium'}}, max_tasks=5, effort='high')
+            plan.tasks[0].dependencies.append('missing')
+            with self.assertRaisesRegex(ValueError, 'dependency'):
+                validate_plan(plan, project, {'model': {'medium'}}, max_tasks=5)
+            plan.tasks[0].dependencies.clear()
+            plan.tasks[0].requirement_ids.clear()
+            with self.assertRaisesRegex(ValueError, 'requirement'):
+                validate_plan(plan, project, {'model': {'medium'}}, max_tasks=5)

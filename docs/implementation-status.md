@@ -41,3 +41,10 @@
 - 파일: `src/ai_harness/providers/`, `src/ai_harness/planner/`, `prompts/planner.md`, `tests/unit/test_planner.py`.
 - 검증: Mock Provider의 호출 횟수, JSON Schema 전달, 잘못된 JSON, 원본 요청과 제약 보존. 전체 pytest 12개 통과, Pyright 오류 0개.
 - 실제 Ollama 연결과 Qwen 추론은 미검증이며 추론은 수행하지 않았다. Model Registry 지침, 전체 시스템 실행 경로 및 clarification UI 통합은 남아 있다.
+
+## Phase 5 — Plan Validator 및 Scheduler
+
+- 상태: 검증기와 결정적 순차 위상 정렬의 기반 구현. 실행 직전 재검증 및 Worker 연결은 Phase 7에서 필요하다.
+- 파일: `src/ai_harness/validation/plan_validator.py`, `tests/unit/test_plan.py`.
+- 검증: 순환·없는 의존성, 순서, 모델 effort 및 사용자 제약, 요구사항 참조. 전체 pytest 13개 통과, Pyright 오류 0개.
+- 남은 작업: 모든 오류 조합과 실행 직전 경로 변경 및 승인된 계획의 불변성 통합 검증.

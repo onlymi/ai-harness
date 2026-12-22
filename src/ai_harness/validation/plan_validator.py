@@ -3,11 +3,13 @@ from ai_harness.models.plan import ExecutionPlan
 from ai_harness.workspace.project_config import Project
 
 
-def validate_plan(plan: ExecutionPlan, project: Project, models: dict[str, set[str]], *, max_tasks: int, target: str = 'auto', tools: frozenset[str] = frozenset()) -> list[str]:
+def validate_plan(plan: ExecutionPlan, project: Project, models: dict[str, set[str]], *, max_tasks: int, target: str = 'auto', tools: frozenset[str] = frozenset(), model: str | None = None, effort: str | None = None) -> list[str]:
     if plan.status == 'clarification_required':
         if not plan.clarification_questions or plan.tasks or any(not q.strip() for q in plan.clarification_questions):
             raise ValueError('Clarification requires questions and no tasks')
         return []
+    if not plan.goal.strip() or not plan.requirements:
+        raise ValueError('Ready plan requires a goal and requirements')
     if not plan.tasks or plan.clarification_questions or len(plan.tasks) > max_tasks:
         raise ValueError('Invalid ready plan task count or questions')
     ids = [task.task_id for task in plan.tasks]
@@ -25,9 +27,11 @@ def validate_plan(plan: ExecutionPlan, project: Project, models: dict[str, set[s
         path = project.targets[task.target].path.resolve(strict=True)
         if not path.is_dir() or not path.is_relative_to(project.root.resolve(strict=True)):
             raise ValueError('Target escaped project')
+        if (model is not None and task.model != model) or (effort is not None and task.effort != effort):
+            raise ValueError('Task violates model or effort constraint')
         if task.model not in models or task.effort not in models[task.model]:
             raise ValueError('Invalid model or effort')
-        if not set(task.requirement_ids).issubset(requirements):
+        if not task.requirement_ids or not set(task.requirement_ids).issubset(requirements):
             raise ValueError('Unknown requirement')
         if not set(task.required_tools).issubset(tools):
             raise ValueError('Unavailable tool')
