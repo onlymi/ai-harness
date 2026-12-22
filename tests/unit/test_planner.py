@@ -37,3 +37,10 @@ def test_prompt_preserves_request_and_constraints(tmp_path):
     assert data['constraints']['effort'] == 'medium'
     with pytest.raises(ValueError):
         build_prompt('요청', project, collect_context(project, 'auto'), {}, model='m')
+
+
+def test_prompt_includes_configured_model_guidance(tmp_path):
+    (tmp_path / '.harness.toml').write_text('[project]\nname="X"\n[targets.shared]\npath="."\n')
+    project = load_project(tmp_path)
+    data = json.loads(build_prompt('request', project, collect_context(project, 'auto'), {'m': {'medium'}}, model_guidance={'m': 'Known guidance'}))
+    assert data['models'][0]['routing_guidance'] == 'Known guidance'

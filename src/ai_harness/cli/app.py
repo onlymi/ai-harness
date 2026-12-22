@@ -13,7 +13,7 @@ from ai_harness.models.event import Event
 from ai_harness.planner.planner import Planner
 from ai_harness.providers.ollama import OllamaProvider
 from ai_harness.routing.registry import load_registry
-from ai_harness.routing.catalog import ServerModel, describe, read_cache, refresh_catalog, routing_models, save_cache
+from ai_harness.routing.catalog import ServerModel, describe, match_models, read_cache, refresh_catalog, routing_models, save_cache
 from ai_harness.workers.codex_app_server import CodexAppServer
 from ai_harness.tracking.run_tracker import RunTracker
 from ai_harness.workspace.resolver import resolve_project
@@ -38,12 +38,15 @@ async def setup(sink):
         raw = await asyncio.wait_for(worker.model_catalog(), 15)
         catalog = [ServerModel(row['id'], row['model'], row['displayName'], tuple(row['efforts'])) for row in raw]
         save_cache(MODEL_CACHE, catalog)
-        models = routing_models(load_registry(ROOT / 'config' / 'models.json'), catalog)
+        registry = load_registry(ROOT / 'config' / 'models.json')
+        models = routing_models(registry, catalog)
+        matches = match_models(registry, catalog)
+        guidance = {matches[entry.id].model: entry.routing_guidance for entry in registry if entry.id in matches and matches[entry.id].model in models}
         async def refresh_models() -> dict[str, set[str]]:
             current = await asyncio.wait_for(worker.model_catalog(), 15)
             live = [ServerModel(row['id'], row['model'], row['displayName'], tuple(row['efforts'])) for row in current]
             return routing_models(load_registry(ROOT / 'config' / 'models.json'), live)
-        return ApplicationService(make_planner(), worker, models, sink, max_tasks=settings.max_tasks, context_budget=settings.context_budget, context_exclude=settings.context_exclude, tracker=RunTracker(settings.storage_path), refresh_models=refresh_models), worker
+        return ApplicationService(make_planner(), worker, models, sink, max_tasks=settings.max_tasks, context_budget=settings.context_budget, context_exclude=settings.context_exclude, tracker=RunTracker(settings.storage_path), refresh_models=refresh_models, model_guidance=guidance), worker
     except BaseException:
         await worker.close()
         raise

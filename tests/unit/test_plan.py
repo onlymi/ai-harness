@@ -41,3 +41,9 @@ class PlanTests(unittest.TestCase):
             plan.tasks[0].requirement_ids.clear()
             with self.assertRaisesRegex(ValueError, 'requirement'):
                 validate_plan(plan, project, {'model': {'medium'}}, max_tasks=5)
+
+    def test_checked_in_schema_matches_model(self):
+        import json
+        from ai_harness.config.resources import resource_root
+        schema = json.loads((resource_root() / 'schemas' / 'execution_plan.schema.json').read_text())
+        self.assertEqual(schema, ExecutionPlan.model_json_schema())
