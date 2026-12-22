@@ -1,9 +1,10 @@
 """Validate plan references and configured capabilities, without modifying the plan."""
 from ai_harness.models.plan import ExecutionPlan
+from ai_harness.context.manager import load_request_file
 from ai_harness.workspace.project_config import Project
 
 
-def validate_plan(plan: ExecutionPlan, project: Project, models: dict[str, set[str]], *, max_tasks: int, target: str = 'auto', tools: frozenset[str] = frozenset(), model: str | None = None, effort: str | None = None) -> list[str]:
+def validate_plan(plan: ExecutionPlan, project: Project, models: dict[str, set[str]], *, max_tasks: int, target: str = 'auto', tools: frozenset[str] = frozenset(), model: str | None = None, effort: str | None = None, context_exclude: tuple[str, ...] = (), context_budget: int = 32768) -> list[str]:
     if plan.status == 'clarification_required':
         if not plan.clarification_questions or plan.tasks or any(not q.strip() for q in plan.clarification_questions):
             raise ValueError('Clarification requires questions and no tasks')
@@ -33,6 +34,15 @@ def validate_plan(plan: ExecutionPlan, project: Project, models: dict[str, set[s
             raise ValueError('Invalid model or effort')
         if not task.requirement_ids or not set(task.requirement_ids).issubset(requirements):
             raise ValueError('Unknown requirement')
+        if len(task.required_context) != len(set(task.required_context)):
+            raise ValueError('Duplicate required context')
+        remaining = context_budget
+        for context_file in task.required_context:
+            try:
+                content = load_request_file(project, context_file, exclude=context_exclude, max_bytes=remaining)
+                remaining -= len(content.encode("utf-8"))
+            except (OSError, ValueError) as exc:
+                raise ValueError(f'Invalid required context: {context_file}') from exc
         if not set(task.required_tools).issubset(tools):
             raise ValueError('Unavailable tool')
         if len(task.dependencies) != len(set(task.dependencies)) or not set(task.dependencies).issubset(ids) or task.task_id in task.dependencies:

@@ -92,3 +92,9 @@ class WorkspaceTests(unittest.TestCase):
             load_request_file(project, 'credentials.txt')
         with self.assertRaises(ValueError):
             load_request_file(project, 'request.txt', max_bytes=2)
+
+    def test_load_request_rejects_credential_content(self):
+        from ai_harness.context.manager import load_request_file
+        (self.root / 'notes.txt').write_text('api_key = "example-secret"')
+        with self.assertRaisesRegex(ValueError, 'credentials'):
+            load_request_file(load_project(self.root), 'notes.txt')

@@ -447,3 +447,32 @@ def test_mock_plans_preserve_request_and_target_constraints(tmp_path, request_te
         assert len(worker.calls) == len(targets)
         assert all(request_text in call[0] for call in worker.calls)
     asyncio.run(run())
+
+
+def test_requested_context_is_bounded_and_delivered(tmp_path):
+    async def run():
+        (tmp_path / '.harness.toml').write_text('[project]\nname="X"\n[targets.shared]\npath="."\n')
+        (tmp_path / 'notes.txt').write_text('relevant context')
+        (tmp_path / 'private.key').write_text('secret')
+        system = tmp_path / 'prompt'
+        system.write_text('system')
+        class ContextProvider:
+            def __init__(self):
+                self.path = 'notes.txt'
+            def generate(self, system, user, schema):
+                row = task('T1', [])
+                row['required_context'] = [self.path]
+                return json.dumps(dict(schema_version='1.0', status='ready', goal='goal', requirements=[dict(requirement_id='R1', description='req')], clarification_questions=[], tasks=[row])), {}
+        provider, worker = ContextProvider(), Worker()
+        async def sink(event):
+            pass
+        service = ApplicationService(Planner(provider, system), worker, {'mock': {'medium'}}, sink)
+        prepared = await service.prepare(Request(tmp_path, 'request'))
+        await service.approve(prepared)
+        await service.execute(prepared)
+        assert 'relevant context' in worker.calls[0][0]
+        provider.path = 'private.key'
+        with pytest.raises(ValueError, match='Invalid required context'):
+            await service.prepare(Request(tmp_path, 'request'))
+        assert len(worker.calls) == 1
+    asyncio.run(run())

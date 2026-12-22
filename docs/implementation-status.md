@@ -21,7 +21,7 @@
 - Context 설정의 제외 규칙을 계획과 task별 Context 수집에 연결하고 해당 target의 AGENTS 지시만 Worker에 전달한다. 변경: `application/service.py`, `cli/app.py`, `tests/integration/test_service.py`.
 - 기존 모델 조회는 `cx models --refresh`, TUI `/models refresh`에서 실제 서버의 ID·모델명·effort를 조회한다. 실행 후보는 활성 설정과 서버의 정확한 일치만 허용한다. 캐시는 조회용이며 실행 시 다시 확인한다.
 - 기존 실행 기록은 프롬프트·출력·명령·권한 상세 대신 제한된 메타데이터를 저장한다. 저장된 계획은 재실행용이 아니다.
-- 현재 Mock 테스트: pytest 67개 통과, Pyright 오류 0개. 사용자가 일반 Mac 터미널에서 `cx --help`, `cx models`를 확인했다. 실제 추론, App Server의 model/list 및 권한 처리는 확인하지 않았다.
+- 현재 Mock 테스트: pytest 69개 통과, Pyright 오류 0개. 사용자가 일반 Mac 터미널에서 `cx --help`, `cx models`를 확인했다. 실제 추론, App Server의 model/list 및 권한 처리는 확인하지 않았다.
 - 이 샌드박스에서 App Server는 Codex 상태 DB 접근 거부로 시작되지 않았다. 기존 샌드박스 외 실행 요청은 `sandbox_approval: false`에 의해 자동 거절되었다. 동일 권한 요청을 반복하지 않는다.
 
 - Worker thread 시작 중 취소 요청을 보존해 turn ID 확인 후 interrupt한다. 계획 실패는 사용자 원문 없이 상태·확인 가능한 사용량과 경과 시간으로 기록한다. 변경: `workers/codex_app_server.py`, `application/service.py`, 관련 Mock 테스트. 설정 기본 Ollama 모델은 요청된 `qwen3:8b`이며 설치와 추론은 미검증이다.
@@ -47,7 +47,7 @@
 
 ## 잔여 요구사항의 명시적 분류
 
-- **Not Implemented:** `required_context`에 열거된 임의 파일의 안전한 선택적 전달 및 사용 가능한 MCP/도구 자동 탐색. 현재 Worker는 범위별 AGENTS와 프로젝트 메타데이터를 받으며 미등록 도구 요구는 거부한다.
+- **Partially Implemented:** `required_context`의 프로젝트 내부 텍스트 파일을 크기·경로·제외 규칙과 기본 자격증명 패턴 검사 후 Worker에 전달한다. 기본 패턴 검사는 모든 비밀을 식별하지 못하므로 파일 검토가 필요하다. **Not Implemented:** 사용 가능한 MCP/도구 자동 탐색; 미등록 도구 요구는 거부한다.
 - **Partially Implemented:** schema 기반 유사 명령 execpolicy와 네트워크 정책 제안 선택, 추가 권한 세션 선택을 구현하고 Mock 검증했다. 실제 App Server에서 제안·승인 동작은 미검증이다.
 - **Partially Implemented:** 프로젝트 선택은 `/project list`와 경로 입력으로 제공하며 별도의 방향키 프로젝트 선택 메뉴는 없다. 비 Git 프로젝트에서 `.gitignore`가 있으면 전체 context를 보수적으로 제한한다.
 - **Partially Implemented:** 계획 생성 취소는 이미 진행된 Ollama HTTP 호출을 중단하지 않고 반환 후 계획을 폐기한다. 모든 종류의 비정상 종료에서 기록 보장은 검증하지 못했다.
@@ -55,3 +55,4 @@
 - **Real Environment Verified:** 사용자가 확인한 Mac CLI 도움말과 모델 설정 조회, 별도 임시 venv의 wheel 리소스 조회. 나머지 실제 모델·권한·마우스 호환성 검증은 미실시다.
 - **Blocked by Environment:** 이 세션의 실제 App Server 상태 DB 접근. 같은 승인 요청은 반복하지 않았다. 실제 Ollama 모델 추론은 별도 승인 전 수행하지 않았다.
 - 승인 선택지는 요청에 포함된 실제 제안으로부터 생성한다. 유사 명령과 네트워크 제안은 명시적으로 선택한 경우에만 서버의 원래 제안을 응답하며, 파일 변경 이벤트에서 확인된 경로와 cwd도 승인 정보에 포함한다.
+- Planner가 요청한 추가 컨텍스트는 승인 전과 실행 직전 프로젝트 범위·제외 규칙·크기를 검사하고 task별 예산 안에서 Worker에 전달한다. 파일명 및 자격증명 패턴 검사는 완전한 비밀 탐지기가 아니다.

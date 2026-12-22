@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import fnmatch
+import re
 import subprocess
 from ai_harness.workspace.project_config import Project
 
@@ -110,6 +111,9 @@ def load_request_file(project: Project, name: str, *, exclude: tuple[str, ...] =
     if len(data) > max_bytes or b'\0' in data:
         raise ValueError('File is too large or binary')
     try:
-        return data.decode('utf-8')
+        text = data.decode('utf-8')
     except UnicodeDecodeError as exc:
         raise ValueError('File must be UTF-8 text') from exc
+    if re.search(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|^[\s\"']*(?:api[_-]?key|secret|token|password|authorization)[\w-]*[\s\"']*[:=][\s\"']*\S+", text, re.IGNORECASE | re.MULTILINE):
+        raise ValueError('File may contain credentials')
+    return text
