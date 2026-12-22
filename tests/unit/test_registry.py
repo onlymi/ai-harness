@@ -20,3 +20,14 @@ def test_duplicate_models_rejected(tmp_path):
     path.write_text(json.dumps([row, row]))
     with pytest.raises(ValueError):
         load_registry(path)
+
+
+def test_exact_server_id_mapping_and_effort_intersection():
+    from ai_harness.routing.catalog import ServerModel, match_models, routing_models
+    from ai_harness.routing.registry import ModelConfig
+    candidate = ModelConfig(id='server-id', display_name='Display label', allowed_efforts=['low', 'high'], enabled=True, routing_guidance='')
+    remote = ServerModel(id='server-id', model='actual-runtime-id', display_name='Different label', efforts=('high', 'medium'))
+    assert match_models([candidate], [remote])['server-id'] == remote
+    assert routing_models([candidate], [remote]) == {'actual-runtime-id': {'high'}}
+    assert routing_models([candidate], [ServerModel('other', 'other-model', 'Display label', ('high',))]) == {}
+    assert routing_models([candidate], [remote, remote]) == {}

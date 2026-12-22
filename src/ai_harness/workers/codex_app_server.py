@@ -38,22 +38,26 @@ class CodexAppServer:
             await self.close()
             raise
 
-    async def models(self) -> dict[str, set[str]]:
+    async def model_catalog(self) -> list[dict[str, Any]]:
         rpc = self._rpc()
-        models: dict[str, set[str]] = {}
+        models: list[dict[str, Any]] = []
         cursor: str | None = None
         seen: set[str] = set()
         while True:
             result = await rpc.request('model/list', {'cursor': cursor, 'includeHidden': False})
             for item in result['data']:
                 if not item.get('hidden', False):
-                    models[item['model']] = {entry['reasoningEffort'] for entry in item['supportedReasoningEfforts']}
+                    model = item['model']
+                    models.append({'id': item.get('id', model), 'model': model, 'displayName': item.get('displayName', model), 'efforts': [entry['reasoningEffort'] for entry in item['supportedReasoningEfforts']]})
             cursor = result.get('nextCursor')
             if not cursor:
                 return models
             if cursor in seen:
                 raise JsonRpcError('Repeated model list cursor')
             seen.add(cursor)
+
+    async def models(self) -> dict[str, set[str]]:
+        return {row['model']: set(row['efforts']) for row in await self.model_catalog()}
 
     def _rpc(self) -> JsonRpc:
         if self.rpc is None:
@@ -154,7 +158,8 @@ class CodexAppServer:
         if self.process.stdin:
             self.process.stdin.close()
         if self.process.returncode is None:
-            self.process.terminate()
+            with contextlib.suppress(ProcessLookupError):
+                self.process.terminate()
         try:
             await asyncio.wait_for(self.process.wait(), 3)
         except asyncio.TimeoutError:

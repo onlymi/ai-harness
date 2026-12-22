@@ -11,12 +11,14 @@ from ai_harness.execution.request_queue import Request
 from ai_harness.models.event import Event
 from ai_harness.planner.planner import Planner
 from ai_harness.providers.ollama import OllamaProvider
-from ai_harness.routing.registry import available_models, load_registry
+from ai_harness.routing.registry import load_registry
+from ai_harness.routing.catalog import ServerModel, describe, read_cache, refresh_catalog, routing_models, save_cache
 from ai_harness.workers.codex_app_server import CodexAppServer
 from ai_harness.tracking.run_tracker import RunTracker
 
 app = typer.Typer(no_args_is_help=False)
 ROOT = Path(__file__).resolve().parents[3]
+MODEL_CACHE = ROOT / '.cache' / 'model-catalog.json'
 
 
 def make_planner() -> Planner:
@@ -29,10 +31,12 @@ def make_planner() -> Planner:
 async def setup(sink):
     settings = load_settings()
     worker = CodexAppServer((settings.codex_executable, 'app-server'))
-    await worker.start()
+    await asyncio.wait_for(worker.start(), 15)
     try:
-        confirmed = await worker.models()
-        models = available_models(load_registry(ROOT / 'config' / 'models.json'), confirmed)
+        raw = await asyncio.wait_for(worker.model_catalog(), 15)
+        catalog = [ServerModel(row['id'], row['model'], row['displayName'], tuple(row['efforts'])) for row in raw]
+        save_cache(MODEL_CACHE, catalog)
+        models = routing_models(load_registry(ROOT / 'config' / 'models.json'), catalog)
         return ApplicationService(make_planner(), worker, models, sink, max_tasks=settings.max_tasks, context_budget=settings.context_budget, tracker=RunTracker(settings.storage_path)), worker
     except BaseException:
         await worker.close()
@@ -98,10 +102,23 @@ def run(prompt: str, project: Path = typer.Option(Path('.')), target: str = type
 
 
 @app.command()
-def models() -> None:
-    """Show configured model candidates and their enabled state."""
-    for model in load_registry(ROOT / 'config' / 'models.json'):
-        typer.echo(f'{model.id}: {model.allowed_efforts}, enabled={model.enabled} (server confirmation required)')
+def models(refresh: bool = typer.Option(False, '--refresh', help='Query the local Codex app server.')) -> None:
+    """Show configured models and last confirmed server capabilities."""
+    registry = load_registry(ROOT / 'config' / 'models.json')
+    if refresh:
+        try:
+            settings = load_settings()
+            catalog = asyncio.run(refresh_catalog((settings.codex_executable, 'app-server'), MODEL_CACHE))
+            typer.echo('Live app-server confirmation:')
+        except (OSError, RuntimeError, ValueError, TimeoutError) as exc:
+            typer.echo(f'Model refresh failed: {exc}', err=True)
+            raise typer.Exit(1) from exc
+    else:
+        cached = read_cache(MODEL_CACHE)
+        catalog = cached[1] if cached else None
+        typer.echo(f'Last confirmation: {cached[0]} (cached; execution rechecks)' if cached else 'Server confirmation unavailable; use cx models --refresh')
+    for line in describe(registry, catalog):
+        typer.echo(line)
 
 
 @app.command('config')

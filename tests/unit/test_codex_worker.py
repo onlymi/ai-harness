@@ -24,3 +24,15 @@ def test_mock_server_lifecycle_and_approval(tmp_path):
         finally:
             await worker.close()
     asyncio.run(run())
+
+
+def test_model_refresh_with_mock_server(tmp_path):
+    from ai_harness.routing.catalog import refresh_catalog, read_cache
+    async def run():
+        script = Path(__file__).parents[1] / 'fixtures' / 'mock_app_server.py'
+        path = tmp_path / 'catalog.json'
+        catalog = await refresh_catalog((sys.executable, str(script)), path)
+        assert catalog[0].model == 'mock-model' and catalog[0].efforts == ('medium',)
+        cached = read_cache(path)
+        assert cached is not None and cached[1] == catalog
+    asyncio.run(run())
