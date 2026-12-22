@@ -49,6 +49,8 @@ class HarnessTUI:
         self.model: str | None = None
         self.effort: str | None = None
         self.input_height: int | None = None
+        self.drag_origin: tuple[int, int] | None = None
+        self.separator_row: int | None = None
         self.history: list[dict[str, str]] = []
         self.queue = RequestQueue()
         self.prepared: PreparedPlan | None = None
@@ -64,6 +66,7 @@ class HarnessTUI:
         self.plan_lexer = PlanLexer()
         self.plan = TextArea(read_only=True, height=7, scrollbar=True, lexer=self.plan_lexer)
         self.menu = FormattedTextControl(self._menu)
+        self.separator = Window(FormattedTextControl(lambda: '─' * max(1, self.application.output.get_size().columns)), height=1)
         bindings = KeyBindings()
 
         input_focus = Condition(lambda: self.application.layout.has_focus(self.entry))
@@ -138,10 +141,45 @@ class HarnessTUI:
             ConditionalContainer(HSplit([Window(FormattedTextControl(' Execution Plan'), height=1), self.plan]), filter=Condition(lambda: bool(self.plan.text))),
             ConditionalContainer(Window(self.menu, height=5), filter=Condition(lambda: bool(self._choices()))),
             Window(FormattedTextControl(lambda: f' Queue: {len(self.queue.items())} · {self.status}'), height=1),
+            self.separator,
             self.entry,
             Window(FormattedTextControl(lambda: [('class:header', ' Auto Routing  ·  /help  ·  F2 log  ·  F4 latest  ·  Ctrl+C stop ')]), height=1),
         ]), focused_element=self.entry), key_bindings=bindings, mouse_support=True, full_screen=True, style=Style.from_dict({'': 'bg:#10141c #ffffff', 'header': 'bg:#202936 #ffffff', 'text-area': 'bg:#1b2330 #ffffff', 'selected': 'bg:#16484c #22d3ee', 'frontend': '#6ee7b7', 'backend': '#fcd34d', 'shared': '#c4b5fd', 'model': '#93c5fd'}))
         self._install_mouse_handlers()
+        self.application.after_render += self._capture_resize_drag
+
+    def _resize_mouse(self, event: Any, fallback: Any) -> Any:
+        if event.event_type == MouseEventType.MOUSE_DOWN and event.button == MouseButton.LEFT and event.position.y == self.separator_row:
+            self.drag_origin = (event.position.y, self._entry_height())
+            return None
+        if self.drag_origin is not None and event.event_type in (MouseEventType.MOUSE_MOVE, MouseEventType.MOUSE_UP):
+            origin, height = self.drag_origin
+            self.input_height = max(1, min(20, height + origin - event.position.y))
+            if event.event_type == MouseEventType.MOUSE_UP:
+                self.drag_origin = None
+            self.application.invalidate()
+            return None
+        return fallback(event)
+
+    def _capture_resize_drag(self, application: Any) -> None:
+        # prompt_toolkit has no public global-drag hook; guard this compatibility
+        # path so unsupported versions retain /resize and normal mouse behavior.
+        screen = getattr(application.renderer, 'last_rendered_screen', None)
+        handlers = getattr(getattr(application.renderer, 'mouse_handlers', None), 'mouse_handlers', None)
+        if screen is None or handlers is None:
+            return
+        position = screen.visible_windows_to_write_positions.get(self.separator)
+        if position is None:
+            return
+        self.separator_row = position.ypos
+        for row in handlers.values():
+            for column, original in list(row.items()):
+                if getattr(original, '_harness_resize', False):
+                    continue
+                def handle(event: Any, fallback: Any = original) -> Any:
+                    return self._resize_mouse(event, fallback)
+                setattr(handle, '_harness_resize', True)
+                row[column] = handle
 
     def _install_mouse_handlers(self) -> None:
         for area in (self.log, self.entry):

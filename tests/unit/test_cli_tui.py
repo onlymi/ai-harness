@@ -148,3 +148,18 @@ def test_plan_render_uses_target_and_model_styles():
     ui._render_plan(ExecutionPlan.model_validate(raw))
     assert ('class:frontend', 'frontend  ') in ui.plan_lexer.rows[0]
     assert ('class:model', 'm medium') in ui.plan_lexer.rows[0]
+
+
+def test_separator_drag_updates_input_height():
+    from prompt_toolkit.data_structures import Point
+    from prompt_toolkit.mouse_events import MouseButton, MouseEvent, MouseEventType
+    ui = HarnessTUI()
+    ui.input_height = 3
+    ui.separator_row = 12
+    fallback = lambda event: 'fallback'
+    def mouse(kind, y):
+        return MouseEvent(position=Point(x=0, y=y), event_type=kind, button=MouseButton.LEFT, modifiers=frozenset())
+    ui._resize_mouse(mouse(MouseEventType.MOUSE_DOWN, 12), fallback)
+    ui._resize_mouse(mouse(MouseEventType.MOUSE_MOVE, 10), fallback)
+    ui._resize_mouse(mouse(MouseEventType.MOUSE_UP, 10), fallback)
+    assert ui.input_height == 5 and ui.drag_origin is None
