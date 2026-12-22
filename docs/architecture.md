@@ -6,6 +6,7 @@ Phase status (2026-12-23):
 
 1. Repository, reference and UI analysis: in progress; initial package and analysis recorded.
 2. Workspace and context: initial implementation; broader context and integration remain.
-3–10. Not yet implemented or verified. In particular there is no executable worker, user approval flow, TUI, CLI, model registry or token accounting yet.
+3–5. Initial Pydantic plan schema, validator and Ollama request function exist; model registry, planner integration and comprehensive validation remain.
+6–10. Not yet implemented or verified. In particular there is no executable worker, user approval flow, TUI, CLI, model registry or token accounting yet.
 
 Contexts are untrusted project data, not planner policy. Target paths resolve inside the selected project; a working directory alone is not a security sandbox. Run records, once implemented, must be scoped per project and must not include credentials.
