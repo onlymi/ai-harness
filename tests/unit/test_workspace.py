@@ -58,3 +58,14 @@ class WorkspaceTests(unittest.TestCase):
         context = collect_context(load_project(self.root), 'frontend', 4, exclude=('frontend/AGENTS.md',))
         self.assertLessEqual(len(context.project_instructions.encode()), 4)
         self.assertEqual(context.target_instructions, ())
+
+    def test_discover_configured_projects_only(self):
+        from ai_harness.workspace.resolver import discover_projects
+        workspace = self.root / 'workspace'
+        workspace.mkdir()
+        project = workspace / 'one'
+        project.mkdir()
+        (project / '.harness.toml').write_text('[project]\nname="one"\n[targets.shared]\npath="."\n')
+        (workspace / 'ignored').mkdir()
+        self.assertEqual([p.name for p in discover_projects(workspace)], ['one'])
+        self.assertEqual(discover_projects(workspace, harness_root=project), [])

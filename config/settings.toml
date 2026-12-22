@@ -1,0 +1,24 @@
+[workspace]
+root = ".."
+
+[context]
+max_bytes = 32768
+exclude = []
+
+[execution]
+max_tasks = 8
+max_pending_requests = 20
+storage_path = ".runs"
+codex_executable = "codex"
+default_target = "auto"
+routing_mode = "auto"
+
+[ollama]
+base_url = "http://127.0.0.1:11434"
+model = "qwen3:4b"
+timeout = 120
+temperature = 0.0
+num_ctx = 8192
+num_predict = 4096
+think = false
+keep_alive = "5m"
