@@ -1,17 +1,20 @@
 """Event-driven, full-screen client. All state changes run on the UI event loop."""
 from __future__ import annotations
 import asyncio
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 from prompt_toolkit.application import Application
 from prompt_toolkit.completion import WordCompleter
 from prompt_toolkit.document import Document
+from prompt_toolkit.lexers import Lexer
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import HSplit, Layout, Window, ConditionalContainer
 from prompt_toolkit.layout.dimension import Dimension
-from prompt_toolkit.mouse_events import MouseEventType
+from prompt_toolkit.mouse_events import MouseButton, MouseEventType
 from prompt_toolkit.utils import get_cwidth
 from prompt_toolkit.layout.controls import FormattedTextControl
 from prompt_toolkit.styles import Style
@@ -19,6 +22,16 @@ from prompt_toolkit.widgets import TextArea
 from ai_harness.application.service import ApplicationService, PreparedPlan
 from ai_harness.execution.request_queue import Request, RequestQueue
 from ai_harness.models.event import Event
+
+
+class PlanLexer(Lexer):
+    def __init__(self) -> None:
+        self.rows: list[list[tuple[str, str]]] = []
+
+    def lex_document(self, document: Document) -> Any:
+        def line(index: int) -> list[tuple[str, str]]:
+            return self.rows[index] if index < len(self.rows) else [('', document.lines[index])]
+        return line
 
 
 class HarnessTUI:
@@ -43,11 +56,13 @@ class HarnessTUI:
         self.menu_index = 0
         self.menu_selected = False
         self.busy = False
+        self.follow_log = True
         self.status = 'starting'
         self.initialization_error: str | None = None
         self.log = TextArea(text='AI Harness · /help\n', read_only=True, scrollbar=True, focusable=True, wrap_lines=True, height=Dimension(min=3, weight=1))
         self.entry = TextArea(prompt='cx> ', multiline=True, height=lambda: Dimension.exact(self._entry_height()), completer=WordCompleter(['/help', '/models', '/models refresh', '/project', '/project list', '/target', '/model', '/queue', '/edit', '/remove', '/history', '/last', '/continue', '/load', '/plan', '/approval', '/resize', '/stop', '/clear', '/stats', '/exit'], sentence=True))
-        self.plan = TextArea(read_only=True, height=7, scrollbar=True)
+        self.plan_lexer = PlanLexer()
+        self.plan = TextArea(read_only=True, height=7, scrollbar=True, lexer=self.plan_lexer)
         self.menu = FormattedTextControl(self._menu)
         bindings = KeyBindings()
 
@@ -84,6 +99,7 @@ class HarnessTUI:
 
         @bindings.add('pageup')
         def page_up(event: Any) -> None:
+            self.follow_log = False
             event.app.layout.focus(self.log)
             doc = self.log.buffer.document
             self.log.buffer.cursor_position = doc.translate_row_col_to_index(max(0, doc.cursor_position_row - 12), 0)
@@ -100,6 +116,7 @@ class HarnessTUI:
 
         @bindings.add('f4')
         def focus_entry(event: Any) -> None:
+            self.follow_log = True
             self.log.buffer.cursor_position = len(self.log.text)
             event.app.layout.focus(self.entry)
 
@@ -123,7 +140,44 @@ class HarnessTUI:
             Window(FormattedTextControl(lambda: f' Queue: {len(self.queue.items())} · {self.status}'), height=1),
             self.entry,
             Window(FormattedTextControl(lambda: [('class:header', ' Auto Routing  ·  /help  ·  F2 log  ·  F4 latest  ·  Ctrl+C stop ')]), height=1),
-        ]), focused_element=self.entry), key_bindings=bindings, mouse_support=True, full_screen=True, style=Style.from_dict({'': 'bg:#10141c #ffffff', 'header': 'bg:#202936 #ffffff', 'text-area': 'bg:#1b2330 #ffffff', 'selected': 'bg:#16484c #22d3ee'}))
+        ]), focused_element=self.entry), key_bindings=bindings, mouse_support=True, full_screen=True, style=Style.from_dict({'': 'bg:#10141c #ffffff', 'header': 'bg:#202936 #ffffff', 'text-area': 'bg:#1b2330 #ffffff', 'selected': 'bg:#16484c #22d3ee', 'frontend': '#6ee7b7', 'backend': '#fcd34d', 'shared': '#c4b5fd', 'model': '#93c5fd'}))
+        self._install_mouse_handlers()
+
+    def _install_mouse_handlers(self) -> None:
+        for area in (self.log, self.entry):
+            original = area.control.mouse_handler
+
+            def handle(mouse_event: Any, area: Any = area, original: Any = original) -> Any:
+                event = mouse_event
+                if event.event_type == MouseEventType.MOUSE_DOWN and event.button == MouseButton.LEFT:
+                    self.application.layout.focus(area)
+                    if area is self.log:
+                        self.follow_log = False
+                if area is self.log and event.event_type in (MouseEventType.SCROLL_UP, MouseEventType.SCROLL_DOWN):
+                    self.follow_log = False
+                result = original(event)
+                if event.event_type == MouseEventType.MOUSE_UP and event.button == MouseButton.LEFT and area.buffer.selection_state:
+                    _, selected = area.buffer.document.cut_selection()
+                    if selected.text:
+                        self.application.clipboard.set_text(selected.text)
+                        if sys.platform == 'darwin':
+                            try:
+                                subprocess.run(['pbcopy'], input=selected.text, text=True, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+                            except (OSError, subprocess.SubprocessError):
+                                self._append('Clipboard copy failed')
+                return result
+            area.control.mouse_handler = handle
+
+    def _render_plan(self, plan: Any) -> None:
+        fragments: list[list[tuple[str, str]]] = []
+        for task in plan.tasks:
+            target_style = task.target if task.target in ('frontend', 'backend') else 'shared'
+            clean = lambda value: str(value).replace('\n', ' ').replace('\r', ' ')
+            fragments.append([('', f'{clean(task.task_id)}  '), (f'class:{target_style}', f'{clean(task.target)}  '), ('', f'{clean(task.title)}  '), ('class:model', f'{clean(task.model)} {clean(task.effort)}'), ('', f'  deps: {", ".join(map(clean, task.dependencies)) or "—"}')])
+            fragments.append([('', f'  {clean(task.routing_reason)}')])
+        self.plan_lexer.rows = fragments
+        text = '\n'.join(''.join(value for _, value in row) for row in fragments)
+        self.plan.buffer.set_document(Document(text), bypass_readonly=True)
 
     def _entry_height(self) -> int:
         if self.input_height is not None:
@@ -137,7 +191,15 @@ class HarnessTUI:
             return 1
 
     def _append(self, text: str) -> None:
-        self.log.buffer.set_document(Document(self.log.text + text + '\n', cursor_position=len(self.log.text + text + '\n')), bypass_readonly=True)
+        combined = self.log.text + text + '\n'
+        dropped = max(0, len(combined) - 200000)
+        combined = combined[dropped:]
+        selection = self.log.buffer.selection_state
+        cursor = len(combined) if self.follow_log and selection is None else max(0, min(self.log.buffer.cursor_position - dropped, len(combined)))
+        self.log.buffer.set_document(Document(combined, cursor_position=cursor), bypass_readonly=True)
+        if selection is not None:
+            selection.original_cursor_position = max(0, selection.original_cursor_position - dropped)
+            self.log.buffer.selection_state = selection
         self.application.invalidate()
 
     def _choices(self) -> list[str]:
@@ -390,8 +452,7 @@ class HarnessTUI:
                 self.prepared = prepared
                 self.menu_index = 0
                 self.menu_selected = False
-                rows = [f'{task.task_id}  {task.target}  {task.title}  {task.model} {task.effort}  deps: {", ".join(task.dependencies) or "—"}\n  {task.routing_reason}' for task in plan.tasks]
-                self.plan.buffer.set_document(Document('\n'.join(rows)), bypass_readonly=True)
+                self._render_plan(plan)
         except Exception as exc:
             self._append(f'Error: {exc}')
         finally:

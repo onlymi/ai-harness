@@ -139,3 +139,12 @@ def test_menu_mouse_selection_and_resize():
         await ui.submit('/resize reset')
         assert ui.input_height is None
     asyncio.run(run())
+
+
+def test_plan_render_uses_target_and_model_styles():
+    from ai_harness.models.plan import ExecutionPlan
+    raw = {'schema_version': '1.0', 'status': 'ready', 'goal': 'g', 'requirements': [{'requirement_id': 'R1', 'description': 'r'}], 'clarification_questions': [], 'tasks': [{'task_id': 'T1', 'title': 'work', 'description': 'scope', 'target': 'frontend', 'prompt': 'do', 'model': 'm', 'effort': 'medium', 'dependencies': [], 'requirement_ids': ['R1'], 'required_context': [], 'required_tools': [], 'acceptance_criteria': ['done'], 'routing_reason': 'reason'}]}
+    ui = HarnessTUI()
+    ui._render_plan(ExecutionPlan.model_validate(raw))
+    assert ('class:frontend', 'frontend  ') in ui.plan_lexer.rows[0]
+    assert ('class:model', 'm medium') in ui.plan_lexer.rows[0]
