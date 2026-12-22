@@ -41,6 +41,7 @@ class HarnessTUI:
         self.prepared: PreparedPlan | None = None
         self.approval: dict[str, Any] | None = None
         self.menu_index = 0
+        self.menu_selected = False
         self.busy = False
         self.status = 'starting'
         self.initialization_error: str | None = None
@@ -69,6 +70,7 @@ class HarnessTUI:
         def up(event: Any) -> None:
             if self.approval is not None or self.prepared is not None:
                 self.menu_index = (self.menu_index - 1) % len(self._choices())
+                self.menu_selected = True
             else:
                 self.entry.buffer.cursor_up()
 
@@ -76,6 +78,7 @@ class HarnessTUI:
         def down(event: Any) -> None:
             if self.approval is not None or self.prepared is not None:
                 self.menu_index = (self.menu_index + 1) % len(self._choices())
+                self.menu_selected = True
             else:
                 self.entry.buffer.cursor_down()
 
@@ -157,6 +160,7 @@ class HarnessTUI:
             def select(event: Any, index: int = i) -> None:
                 if event.event_type == MouseEventType.MOUSE_UP:
                     self.menu_index = index
+                    self.menu_selected = True
                     self.application.invalidate()
             fragments.append(('class:selected' if i == self.menu_index else '', (' ❯ ' if i == self.menu_index else '   ') + choice + '\n', select))
         return fragments
@@ -166,6 +170,7 @@ class HarnessTUI:
         if event.type == 'ApprovalRequested':
             self.approval = event.payload
             self.menu_index = 0
+            self.menu_selected = False
             self._append(f"Permission request: {event.payload}")
         elif event.type == 'TaskOutput':
             self._append(str(event.payload.get('delta') or event.payload.get('item')))
@@ -282,6 +287,17 @@ class HarnessTUI:
                 else:
                     await self.submit(f"Previous result ({previous['status']}): {previous.get('output', '')[:4000]}\nNew request: {followup}")
             return
+        if text.startswith('/plan '):
+            prompt = text[len('/plan '):].strip()
+            if not self.service:
+                self._append('Service unavailable')
+            elif self.busy or self.prepared:
+                self._append('Another request is active')
+            elif prompt:
+                await self._prepare(Request(self.project, prompt, self.target, self.model, self.effort))
+            else:
+                self._append('Provide a request after /plan')
+            return
         if text == '/plan':
             self._append(self.prepared.plan().model_dump_json(indent=2) if self.prepared else 'No plan awaiting approval')
             return
@@ -373,6 +389,7 @@ class HarnessTUI:
             else:
                 self.prepared = prepared
                 self.menu_index = 0
+                self.menu_selected = False
                 rows = [f'{task.task_id}  {task.target}  {task.title}  {task.model} {task.effort}  deps: {", ".join(task.dependencies) or "—"}\n  {task.routing_reason}' for task in plan.tasks]
                 self.plan.buffer.set_document(Document('\n'.join(rows)), bypass_readonly=True)
         except Exception as exc:
@@ -424,6 +441,9 @@ class HarnessTUI:
     async def choose(self) -> None:
         if self.service is None:
             return
+        if not self.menu_selected:
+            self._append('방향키 또는 마우스로 선택한 후 Enter를 누르세요.')
+            return
         choice = self._choices()[self.menu_index]
         if self.approval is not None:
             approval = self.approval
@@ -440,6 +460,7 @@ class HarnessTUI:
             return
         prepared, self.prepared = self.prepared, None
         if choice == '취소':
+            await self.service.reject(prepared)
             self._append('Plan cancelled')
             return
         self.busy = True

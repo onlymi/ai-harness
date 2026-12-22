@@ -80,6 +80,7 @@ async def execute_request(text: str, project: Path, target: str | None, model: s
             raise RuntimeError('Interactive approval is required for execution')
         answer = await asyncio.to_thread(typer.prompt, 'Type run to approve the plan', default='cancel')
         if answer != 'run':
+            await service.reject(prepared)
             typer.echo('Cancelled')
             return
         await service.approve(prepared)

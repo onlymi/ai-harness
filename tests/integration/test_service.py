@@ -263,6 +263,9 @@ def test_end_to_end_mock_through_tui(tmp_path):
                 await wait_for(lambda: ui.prepared is not None)
                 assert not worker.thread_id
                 pipe.send_text('\r')
+                await asyncio.sleep(.05)
+                assert not worker.thread_id
+                pipe.send_text('\x1b[A\x1b[B\r')
                 await wait_for(lambda: ui.approval is not None)
                 pipe.send_text('\x1b[B\x1b[B\r')
                 await wait_for(lambda: bool(ui.history))
@@ -384,4 +387,23 @@ def test_mock_server_crash_preserves_received_usage(tmp_path):
             assert json.loads(path.read_text())['tasks']['T1']['input_tokens'] == 8
         finally:
             await worker.close()
+    asyncio.run(run())
+
+
+def test_rejected_plan_records_cancellation_and_never_runs(tmp_path):
+    from ai_harness.tracking.run_tracker import RunTracker
+    async def run():
+        (tmp_path / '.harness.toml').write_text('[project]\nname="X"\n[targets.shared]\npath="."\n')
+        system = tmp_path / 'prompt'
+        system.write_text('system')
+        worker = Worker()
+        async def sink(event):
+            pass
+        service = ApplicationService(Planner(Provider(), system), worker, {'mock': {'medium'}}, sink, tracker=RunTracker(tmp_path / 'runs'))
+        prepared = await service.prepare(Request(tmp_path, 'request'))
+        await service.reject(prepared)
+        with pytest.raises(PermissionError):
+            await service.execute(prepared)
+        result = json.loads((tmp_path / 'runs' / prepared.project_id / prepared.run_id / 'result.json').read_text())
+        assert result['status'] == 'cancelled' and not worker.calls
     asyncio.run(run())

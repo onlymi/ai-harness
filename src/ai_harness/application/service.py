@@ -120,6 +120,17 @@ class ApplicationService:
         self._approved.add(prepared.plan_id)
         await self._emit('PlanApproved', prepared)
 
+    async def reject(self, prepared: PreparedPlan) -> None:
+        if self._prepared.get(prepared.plan_id) is not prepared:
+            raise ValueError('Unknown or already completed plan')
+        self._approved.discard(prepared.plan_id)
+        del self._prepared[prepared.plan_id]
+        if self.tracker:
+            tasks = [{'task_id': task.task_id, 'status': 'skipped', 'target': task.target, 'requested_model': task.model, 'requested_effort': task.effort, 'effective_model': None, 'effective_effort': None} for task in prepared.plan().tasks]
+            self.tracker.write(prepared.project_id, prepared.run_id, 'result.json', {'status': 'cancelled', 'tasks': tasks})
+            self.tracker.write(prepared.project_id, prepared.run_id, 'usage.json', {'planning': prepared.planning_usage, 'tasks': {}})
+        await self._emit('RunCancelled', prepared)
+
     async def execute(self, prepared: PreparedPlan) -> RunResult:
         if self._running:
             raise RuntimeError('Another run is in progress')
