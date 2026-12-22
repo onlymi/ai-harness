@@ -62,3 +62,31 @@ def test_cli_models_refresh_uses_server_catalog(monkeypatch, tmp_path):
     result = CliRunner().invoke(module.app, ['models', '--refresh'])
     assert result.exit_code == 0, result.output
     assert 'actual-model' in result.stdout and 'medium' in result.stdout
+
+
+def test_project_target_queue_edit_preserves_original_request(tmp_path):
+    from ai_harness.execution.request_queue import Request
+    async def run():
+        first, second = tmp_path / 'one', tmp_path / 'two'
+        for root in (first, second):
+            root.mkdir()
+            (root / 'frontend').mkdir()
+            (root / '.harness.toml').write_text('[project]\nname="Example"\n[targets.frontend]\npath="frontend"\n')
+        ui = HarnessTUI()
+        await ui.submit(f'/project {first}')
+        await ui.submit('/target frontend')
+        ui.queue.add(Request(ui.project, 'original', ui.target, 'model-id', 'medium'))
+        await ui.submit(f'/project {second}')
+        await ui.submit('/edit 1 revised')
+        request = ui.queue.items()[0]
+        assert request.project == first.resolve() and request.target == 'frontend'
+        assert request.prompt == 'revised' and request.model == 'model-id' and request.effort == 'medium'
+        await ui.submit('/queue')
+        assert 'revised' in ui.log.text
+    asyncio.run(run())
+
+
+def test_human_command_does_not_show_session_approval():
+    ui = HarnessTUI()
+    ui.approval = {'method': 'item/commandExecution/requestApproval', 'params': {'kind': 'humanCommand'}}
+    assert 'acceptForSession' not in ui._choices()

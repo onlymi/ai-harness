@@ -25,6 +25,16 @@ class HarnessTUI:
         self.worker: Any = None
         self.project = Path.cwd()
         self.target = 'auto'
+        try:
+            from ai_harness.workspace.resolver import resolve_project
+            project, self.target = resolve_project(self.project)
+            self.project = project.root
+        except (OSError, ValueError):
+            pass
+        self.model: str | None = None
+        self.effort: str | None = None
+        self.input_height = 3
+        self.history: list[dict[str, str]] = []
         self.queue = RequestQueue()
         self.prepared: PreparedPlan | None = None
         self.approval: dict[str, Any] | None = None
@@ -33,7 +43,7 @@ class HarnessTUI:
         self.status = 'starting'
         self.initialization_error: str | None = None
         self.log = TextArea(text='AI Harness · /help\n', read_only=True, scrollbar=True, focusable=True, wrap_lines=True, height=Dimension(min=3, weight=1))
-        self.entry = TextArea(prompt='cx> ', multiline=True, height=3, completer=WordCompleter(['/help', '/models', '/models refresh', '/project', '/queue', '/remove', '/stop', '/clear', '/stats', '/exit'], sentence=True))
+        self.entry = TextArea(prompt='cx> ', multiline=True, height=lambda: Dimension.exact(self.input_height), completer=WordCompleter(['/help', '/models', '/models refresh', '/project', '/project list', '/target', '/model', '/queue', '/edit', '/remove', '/history', '/last', '/plan', '/approval', '/resize', '/stop', '/clear', '/stats', '/exit'], sentence=True))
         self.plan = TextArea(read_only=True, height=7, scrollbar=True)
         self.menu = FormattedTextControl(self._menu)
         bindings = KeyBindings()
@@ -105,7 +115,11 @@ class HarnessTUI:
     def _choices(self) -> list[str]:
         if self.approval is not None:
             method = self.approval['method']
-            return ['accept', 'decline'] if method == 'item/permissions/requestApproval' else ['accept', 'acceptForSession', 'decline', 'cancel']
+            if method == 'item/permissions/requestApproval':
+                return ['accept', 'decline']
+            if self.approval.get('params', {}).get('kind') == 'humanCommand':
+                return ['accept', 'decline', 'cancel']
+            return ['accept', 'acceptForSession', 'decline', 'cancel']
         return ['실행', '계획 상세 보기', '취소'] if self.prepared else []
 
     def _menu(self) -> StyleAndTextTuples:
@@ -135,15 +149,36 @@ class HarnessTUI:
         if text == '/exit':
             if not self.busy:
                 self.application.exit()
+            else:
+                self._append('작업 중입니다. /stop으로 취소한 뒤 종료하세요.')
             return
         if text == '/clear':
             self.log.buffer.set_document(Document(''), bypass_readonly=True)
             return
         if text == '/help':
-            self._append('/help /models [/refresh] /project /queue /remove N /stop /clear /stats /exit · Alt+Enter newline')
+            self._append('/help /models [refresh] /project [list|path] /target [name|auto] /model [auto|id effort] /queue /edit N text /remove N /history /last /plan /approval /resize N /stop /clear /stats /exit · Alt+Enter newline')
             return
         if text in ('/models', '/models refresh', '/models --refresh'):
             await self.show_models(refresh=text != '/models')
+            return
+        if text == '/project list':
+            from ai_harness.cli.app import ROOT
+            from ai_harness.config.loader import load_settings
+            from ai_harness.workspace.resolver import discover_projects
+            try:
+                projects = discover_projects(load_settings().workspace_root, harness_root=ROOT)
+                self._append('\n'.join(f'{p.name}: {p.root}' for p in projects) or 'No configured projects')
+            except (OSError, ValueError) as exc:
+                self._append(f'Project discovery failed: {exc}')
+            return
+        if text.startswith('/project '):
+            from ai_harness.workspace.resolver import resolve_project
+            try:
+                project, target = resolve_project(Path(text[len('/project '):].strip()).expanduser())
+                self.project, self.target = project.root, target
+                self._append(f'Project: {project.name} · {project.root} · target: {target}')
+            except (OSError, ValueError) as exc:
+                self._append(f'Project selection failed: {exc}')
             return
         if text == '/project':
             from ai_harness.workspace.resolver import resolve_project
@@ -153,13 +188,82 @@ class HarnessTUI:
             except (OSError, ValueError) as exc:
                 self._append(f'Project not selected: {exc} · cwd: {self.project}')
             return
+        if text == '/target' or text.startswith('/target '):
+            from ai_harness.workspace.resolver import resolve_project
+            try:
+                project, _ = resolve_project(self.project)
+                selected = text[len('/target'):].strip()
+                if selected:
+                    if selected != 'auto' and selected not in project.targets:
+                        raise ValueError('Unknown target')
+                    self.target = selected
+                self._append(f'Target: {self.target} · available: auto, ' + ', '.join(project.targets))
+            except (OSError, ValueError) as exc:
+                self._append(f'Target selection failed: {exc}')
+            return
+        if text == '/model' or text.startswith('/model '):
+            parts = text.split()
+            if len(parts) == 1:
+                self._append(f'Model: {self.model or "auto"} · effort: {self.effort or "auto"}')
+            elif parts == ['/model', 'auto']:
+                self.model, self.effort = None, None
+                self._append('Model routing: auto')
+            elif len(parts) == 3 and self.service and parts[1] in self.service.models and parts[2] in self.service.models[parts[1]]:
+                self.model, self.effort = parts[1], parts[2]
+                self._append(f'Model: {self.model} · effort: {self.effort}')
+            else:
+                self._append('Model/effort unavailable or not server-confirmed; use /models refresh')
+            return
+        if text.startswith('/edit '):
+            try:
+                parts = text.split(maxsplit=2)
+                index = int(parts[1]) - 1
+                if index < 0 or len(parts) < 3:
+                    raise ValueError('Invalid edit')
+                self.queue.edit(index, parts[2])
+                self._append('Queue request updated')
+            except (ValueError, IndexError):
+                self._append('Usage: /edit N new request')
+            return
+        if text in ('/history', '/last'):
+            rows = self.history if text == '/history' else self.history[-1:]
+            self._append('\n'.join(f"{row['status']}: {row['prompt']}" for row in rows) or 'No session history')
+            return
+        if text == '/plan':
+            self._append(self.prepared.plan().model_dump_json(indent=2) if self.prepared else 'No plan awaiting approval')
+            return
+        if text == '/approval':
+            self._append(str(self.approval) if self.approval else 'No permission approval pending')
+            return
+        if text.startswith('/resize '):
+            try:
+                height = int(text.split()[1])
+                if not 1 <= height <= 20:
+                    raise ValueError('Invalid height')
+                self.input_height = height
+                self._append(f'Input height: {height}')
+            except (ValueError, IndexError):
+                self._append('Usage: /resize 1–20')
+            return
         if text == '/stats':
             from ai_harness.config.loader import load_settings
             from ai_harness.tracking.run_tracker import RunTracker
             self._append(str(RunTracker(load_settings().storage_path).statistics()))
             return
+        if text == '/queue start':
+            if self.busy or self.prepared or self.approval:
+                self._append('Cannot start queued request while another request is active')
+            elif not self.service:
+                self._append('Service unavailable')
+            else:
+                request = self.queue.pop()
+                if request:
+                    await self._prepare(request)
+                else:
+                    self._append('Queue empty')
+            return
         if text == '/queue':
-            self._append('\n'.join(f'{i+1}: {r.prompt}' for i, r in enumerate(self.queue.items())) or 'Queue empty')
+            self._append('\n'.join(f'{i+1}: {r.prompt} · {r.project} · {r.target} · {r.model or "auto"}/{r.effort or "auto"}' for i, r in enumerate(self.queue.items())) or 'Queue empty')
             return
         if text.startswith('/remove '):
             try:
@@ -167,12 +271,16 @@ class HarnessTUI:
                 if index < 0:
                     raise ValueError('Invalid queue index')
                 self.queue.remove(index)
+                self._append('Queue request removed')
             except (ValueError, IndexError):
                 self._append('Invalid queue index')
             return
         if text == '/stop':
-            if self.service:
+            if self.service and self.busy:
                 await self.service.cancel()
+                self._append('Cancellation requested')
+            else:
+                self._append('No active task')
             return
         if text.startswith('/'):
             self._append('Unknown command')
@@ -180,10 +288,13 @@ class HarnessTUI:
         if not self.service:
             self._append(f'❯ {text}\n요청 접수 · Service unavailable: {self.initialization_error or self.status}. Use /models refresh to retry.')
             return
-        request = Request(self.project, text, self.target)
+        request = Request(self.project, text, self.target, self.model, self.effort)
         if self.busy or self.prepared:
-            self.queue.add(request)
-            self._append('Request queued')
+            try:
+                self.queue.add(request)
+                self._append('Request queued')
+            except ValueError as exc:
+                self._append(f'Queue error: {exc}')
             return
         await self._prepare(request)
 
@@ -252,9 +363,10 @@ class HarnessTUI:
             return
         choice = self._choices()[self.menu_index]
         if self.approval is not None:
-            approval, self.approval = self.approval, None
+            approval = self.approval
             try:
                 await self.service.respond_approval(approval['request_id'], choice)
+                self.approval = None
             except Exception as exc:
                 self._append(f'Approval error: {exc}')
             return
@@ -268,14 +380,21 @@ class HarnessTUI:
             self._append('Plan cancelled')
             return
         self.busy = True
+        status = 'failed'
         try:
             await self.service.approve(prepared)
-            await self.service.execute(prepared)
+            result = await self.service.execute(prepared)
+            status = result.status
         except Exception as exc:
             self._append(f'Error: {exc}')
         finally:
             self.busy = False
             self.application.invalidate()
+        self.history.append({'prompt': prepared.request.prompt, 'status': status})
+        if status != 'completed':
+            if self.queue.items():
+                self._append('Queue paused after failed or cancelled run')
+            return
         request = self.queue.pop()
         if request:
             await self._prepare(request)
