@@ -42,3 +42,4 @@
 - Ollama 정상 Structured Output 요청과 연결 실패·timeout·불완전 응답·잘못된 JSON을 Mock으로 검증하고 자동 재시도 없이 구분된 오류를 표시한다. 실제 Ollama 및 모델 추론은 여전히 미검증이다.
 - `cx --mock`은 `[MOCK]`로 명확히 구분되는 시뮬레이션 TUI를 연다. Backbone·Codex 호출, 프로젝트 변경 및 실제 실행 통계 저장을 수행하지 않는다. 이 옵션을 일반 `run` 등 하위 명령에 적용하는 것은 거부한다.
 - `cx stats` 및 TUI `/stats`에서 task별 값뿐 아니라 미실행·계획 실패 Run의 Backbone 사용량도 조회한다. 확인되지 않은 값은 null을 유지한다.
+- TUI 대기열 제한을 공통 설정과 연결하고 승인 응답에 `ApprovalResolved` 이벤트를 추가했다. Mock TUI 전체 흐름에서 이벤트 기록을 확인한다.

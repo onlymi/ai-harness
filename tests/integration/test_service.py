@@ -273,6 +273,8 @@ def test_end_to_end_mock_through_tui(tmp_path):
                 assert backbone.calls == 1 and 'hello' in ui.log.text
                 records = list((tmp_path / 'runs').glob('*/*/usage.json'))
                 assert len(records) == 1 and json.loads(records[0].read_text())['tasks']['T1']['input_tokens'] == 5
+                event_log = records[0].parent / 'events.jsonl'
+                assert any(json.loads(line)['type'] == 'ApprovalResolved' for line in event_log.read_text().splitlines())
                 ui.application.exit()
                 await running
         finally:

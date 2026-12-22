@@ -53,7 +53,8 @@ class HarnessTUI:
         self.drag_origin: tuple[int, int] | None = None
         self.separator_row: int | None = None
         self.history: list[dict[str, str]] = []
-        self.queue = RequestQueue()
+        from ai_harness.config.loader import load_settings
+        self.queue = RequestQueue(load_settings().max_pending_requests)
         self.prepared: PreparedPlan | None = None
         self.approval: dict[str, Any] | None = None
         self.menu_index = 0
@@ -144,7 +145,7 @@ class HarnessTUI:
             Window(FormattedTextControl(lambda: f' Queue: {len(self.queue.items())} · {self.status}'), height=1),
             self.separator,
             self.entry,
-            Window(FormattedTextControl(lambda: [('class:header', ' Auto Routing  ·  /help  ·  F2 log  ·  F4 latest  ·  Ctrl+C stop ')]), height=1),
+            Window(FormattedTextControl(lambda: [('class:header', f' {self.model or "Auto Routing"} {self.effort or ""}  ·  /help  ·  F2 log  ·  F4 latest  ·  Ctrl+C stop ')]), height=1),
         ]), focused_element=self.entry), key_bindings=bindings, mouse_support=True, full_screen=True, style=Style.from_dict({'': 'bg:#10141c #ffffff', 'header': 'bg:#202936 #ffffff', 'text-area': 'bg:#1b2330 #ffffff', 'selected': 'bg:#16484c #22d3ee', 'frontend': '#6ee7b7', 'backend': '#fcd34d', 'shared': '#c4b5fd', 'model': '#93c5fd'}))
         self._install_mouse_handlers()
         self.application.after_render += self._capture_resize_drag
@@ -275,7 +276,7 @@ class HarnessTUI:
             self._append(f"Permission request: {event.payload}")
         elif event.type == 'TaskOutput':
             self._append(str(event.payload.get('delta') or event.payload.get('item')))
-        elif event.type in ('PlanningStarted', 'ModelAvailabilityChecked', 'ContextCollectionStarted', 'BackboneStarted', 'PlanningCompleted', 'PlanningFailed', 'PlanValidationFailed', 'ClarificationRequired', 'PlanApprovalRequired', 'TaskStarted', 'TaskCompleted', 'TaskFailed', 'RunCompleted', 'RunFailed'):
+        elif event.type in ('PlanningStarted', 'ModelAvailabilityChecked', 'ContextCollectionStarted', 'BackboneStarted', 'PlanningCompleted', 'PlanningFailed', 'PlanValidationFailed', 'ClarificationRequired', 'PlanApprovalRequired', 'ApprovalResolved', 'TaskStarted', 'TaskCompleted', 'TaskFailed', 'TaskCancelled', 'RunCompleted', 'RunFailed', 'RunCancelled'):
             labels = {'PlanningStarted': '계획 생성 시작', 'ModelAvailabilityChecked': '모델 사용 가능 여부 확인', 'ContextCollectionStarted': '프로젝트 Context 수집', 'BackboneStarted': 'Backbone 호출', 'PlanningCompleted': '계획 생성 완료', 'PlanApprovalRequired': '계획 승인 대기', 'PlanningFailed': '계획 생성 실패', 'PlanValidationFailed': '계획 검증 실패'}
             self._append(f'{labels.get(event.type, event.type)} {event.task_id or ""}')
         self.application.invalidate()
