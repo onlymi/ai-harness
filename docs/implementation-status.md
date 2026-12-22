@@ -48,3 +48,10 @@
 - 파일: `src/ai_harness/validation/plan_validator.py`, `tests/unit/test_plan.py`.
 - 검증: 순환·없는 의존성, 순서, 모델 effort 및 사용자 제약, 요구사항 참조. 전체 pytest 13개 통과, Pyright 오류 0개.
 - 남은 작업: 모든 오류 조합과 실행 직전 경로 변경 및 승인된 계획의 불변성 통합 검증.
+
+## Phase 6 — Codex App Server Worker
+
+- 상태: 진행 중. 생성된 Codex 0.179.0 JSON Schema에서 thread/turn 파라미터와 승인 응답 필드를 확인했고, 비동기 JSON-RPC 응답 ID 및 서버 요청 분리 기반을 작성했다.
+- 파일: `src/ai_harness/workers/jsonrpc.py`, `tests/unit/test_jsonrpc.py`.
+- 검증: 모의 스트림에서 역순 응답과 서버 요청 ID 구분. 전체 pytest 14개 통과, Pyright 오류 0개.
+- 남은 작업: 프로세스 수명주기, thread/turn, 모델 목록, 취소 및 승인 처리와 통합 테스트 전부. 실제 app-server 시작은 샌드박스의 `Operation not permitted`로 실패했다.
