@@ -85,3 +85,10 @@
 - 검증: 중복 집계 방지, 실패 시 후속 task 중단·skipped 상태·실행 파일 생성, 원문 미저장, 프로젝트와 Run 식별. Mock pytest 23개 통과, Pyright 오류 0개.
 - 기록 보안: 프롬프트, 출력, 명령어, 상세 승인 payload는 기록하지 않고 `plan.json`, `result.json`에는 제한된 메타데이터만 저장한다. 따라서 저장된 파일은 계획 재실행 용도가 아니다.
 - 남은 작업: 실제 Codex 토큰 포함 관계 검증, 취소·예외 경로에서 기록 보장, 모델별 합산 및 필터, Planning 실패 기록과 완료 전 프로세스 종료 검증.
+
+## Phase 10 — 통합 검증 및 문서화
+
+- 상태: 진행 중. 별도 Mock App Server 프로세스 및 Mock Backbone을 사용해 Context → 계획 → 검증 → 승인 → Worker → 사용량 기록을 통합 검증했다.
+- 변경: `tests/integration/test_service.py`, `README.md`, `docs/app-server.md`.
+- 검증: pytest 24개 통과, Pyright 오류 0개. Mock 결과이며 실제 모델 실행의 증거가 아니다.
+- 남은 작업: Phase 2~9에 기록한 미완료 사항, 실제 UI 동작·권한·취소·외부 연결 검증, 배포 리소스 경로 검증. 실제 모델 추론을 실행하지 않았다.

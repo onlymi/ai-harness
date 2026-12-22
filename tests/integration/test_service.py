@@ -87,3 +87,45 @@ def test_failed_run_records_and_stops(tmp_path):
         assert 'secret request' not in ''.join(p.read_text() for p in path.iterdir())
         assert store.statistics()[0]['status'] == 'failed'
     asyncio.run(run())
+
+
+def test_full_mock_provider_and_mock_server_flow(tmp_path):
+    import sys
+    from ai_harness.tracking.run_tracker import RunTracker
+    from ai_harness.workers.codex_app_server import CodexAppServer
+    async def run():
+        (tmp_path / '.harness.toml').write_text('[project]\nname="X"\n[targets.shared]\npath="."\n')
+        system = tmp_path / 'prompt'
+        system.write_text('system')
+        class MockBackbone:
+            calls = 0
+            def generate(self, system, user, schema):
+                self.calls += 1
+                row = task('T1', [])
+                row['model'] = 'mock-model'
+                return json.dumps(dict(schema_version='1.0', status='ready', goal='goal', requirements=[dict(requirement_id='R1', description='req')], clarification_questions=[], tasks=[row])), {'input_tokens': 11}
+        backbone = MockBackbone()
+        script = Path(__file__).parents[1] / 'fixtures' / 'mock_app_server.py'
+        worker = CodexAppServer((sys.executable, str(script)))
+        await worker.start()
+        try:
+            models = await worker.models()
+            events = []
+            async def sink(event):
+                events.append(event.type)
+                if event.type == 'ApprovalRequested':
+                    await worker.respond(event.payload['request_id'], 'decline')
+            store = RunTracker(tmp_path / 'runs')
+            service = ApplicationService(Planner(backbone, system), worker, models, sink, tracker=store)
+            prepared = await service.prepare(Request(tmp_path, 'Implement requested work'))
+            await service.approve(prepared)
+            result = await asyncio.wait_for(service.execute(prepared), 3)
+            assert backbone.calls == 1 and result.status == 'completed'
+            assert result.tasks[0].output == 'hello'
+            assert 'ApprovalRequested' in events and 'TokenUsageUpdated' in events
+            usage = json.loads((tmp_path / 'runs' / prepared.project_id / prepared.run_id / 'usage.json').read_text())
+            assert usage['planning']['input_tokens'] == 11
+            assert usage['tasks']['T1']['input_tokens'] == 5
+        finally:
+            await worker.close()
+    asyncio.run(run())
