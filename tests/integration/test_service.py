@@ -1,0 +1,66 @@
+import asyncio
+import json
+from pathlib import Path
+import pytest
+from ai_harness.application.service import ApplicationService
+from ai_harness.execution.request_queue import Request, RequestQueue
+from ai_harness.planner.planner import Planner
+from ai_harness.workers.base import WorkerResult
+
+
+def task(id, deps):
+    return dict(task_id=id, title=id, description='scope', target='shared', prompt='implement', model='mock', effort='medium', dependencies=deps, requirement_ids=['R1'], required_context=[], required_tools=[], acceptance_criteria=['done'], routing_reason='reason')
+
+
+class Provider:
+    calls = 0
+    def generate(self, system, user, schema):
+        self.calls += 1
+        return json.dumps(dict(schema_version='1.0', status='ready', goal='goal', requirements=[dict(requirement_id='R1', description='req')], clarification_questions=[], tasks=[task('T2', ['T1']), task('T1', [])])), {'input_tokens': 10}
+
+
+class Worker:
+    def __init__(self, fail=False):
+        self.calls = []
+        self.fail = fail
+    async def run(self, prompt, cwd, model, effort, emit):
+        self.calls.append((prompt, cwd, model, effort))
+        return WorkerResult('failed' if self.fail else 'completed', 'previous output')
+    async def cancel(self):
+        pass
+    async def respond(self, request_id, decision):
+        pass
+
+
+def test_approval_and_sequential_execution(tmp_path):
+    async def run():
+        (tmp_path / '.harness.toml').write_text('[project]\nname="X"\n[targets.shared]\npath="."\n')
+        system = tmp_path / 'prompt'
+        system.write_text('system')
+        provider, worker = Provider(), Worker()
+        events = []
+        async def sink(event):
+            events.append(event.type)
+        service = ApplicationService(Planner(provider, system), worker, {'mock': {'medium'}}, sink)
+        plan = await service.prepare(Request(tmp_path, 'original'))
+        with pytest.raises(PermissionError):
+            await service.execute(plan)
+        assert not worker.calls
+        await service.approve(plan)
+        result = await service.execute(plan)
+        assert result.status == 'completed' and provider.calls == 1
+        assert [t.task_id for t in result.tasks] == ['T1', 'T2']
+        assert 'previous output' in worker.calls[1][0]
+        assert all(call[1:] == (tmp_path.resolve(), 'mock', 'medium') for call in worker.calls)
+        with pytest.raises(PermissionError):
+            await service.execute(plan)
+        assert events.count('PlanApproved') == 1
+    asyncio.run(run())
+
+
+def test_queue_preserves_request_settings(tmp_path):
+    q = RequestQueue(2)
+    req = Request(tmp_path, 'old', target='frontend', model='m', effort='high')
+    q.add(req)
+    q.edit(0, 'new')
+    assert q.pop() == Request(tmp_path, 'new', target='frontend', model='m', effort='high')

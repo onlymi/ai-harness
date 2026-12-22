@@ -62,3 +62,10 @@
 - 구현: stdio 프로세스, 초기화, 페이지별 모델 목록, task별 thread 및 turn, 모델·effort 요청, delta·item·토큰 이벤트, 승인 ID 응답, interrupt 및 종료. 사용자 승인 선택을 자동으로 내리지 않는다.
 - Mock 검증: 실제 별도 Mock 프로세스로 초기화, 모델 조회, 요청 파라미터, 출력, 승인 거부 응답 ID, 토큰 및 정상 종료 확인. pytest 15개 통과, Pyright 오류 0개.
 - 남은 작업: 취소·비정상 종료·동시 이벤트·다양한 승인 유형의 추가 검증, 상위 서비스 연결. 실제 App Server, 실제 적용 모델·effort와 실제 권한 메뉴는 아직 미검증이다. turn에 전달한 effort의 실제 적용값은 확인할 수 없어 null로 둔다.
+
+## Phase 7 — Orchestrator 및 Application Service
+
+- 상태: 핵심 연결 진행 중. 프로젝트 탐색, Context 수집, Planner 단일 호출, 검증, 명시적 승인, 실행 직전 재검증과 순차 Worker 실행을 연결했다. 대기열은 등록 당시 프로젝트·대상·모델 설정을 보존한다.
+- 변경: `application/service.py`, `execution/request_queue.py`, `workers/base.py`, `tests/integration/test_service.py`.
+- Mock 검증: 승인 전 Worker 미실행, 승인 후 단일 Planner 호출, 의존성 순서와 선행 결과·cwd·모델 전달, 계획 재실행 방지 및 대기 요청 수정. pytest 17개 통과, Pyright 오류 0개.
+- 남은 작업: CLI/TUI 연동, 실패·취소·승인 UI와 실행 기록 통합 및 추가 예외 경로 검증. Mock은 실제 Codex 실행을 뜻하지 않는다.

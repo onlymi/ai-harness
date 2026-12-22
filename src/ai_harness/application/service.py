@@ -1,0 +1,151 @@
+"""Plan once, obtain explicit approval, and run validated tasks sequentially."""
+from __future__ import annotations
+import asyncio
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+from uuid import uuid4
+from ai_harness.context.manager import collect_context
+from ai_harness.execution.request_queue import Request
+from ai_harness.models.event import Event
+from ai_harness.models.plan import ExecutionPlan
+from ai_harness.models.result import RunResult, TaskResult
+from ai_harness.planner.planner import Planner
+from ai_harness.planner.prompt_builder import build_prompt
+from ai_harness.validation.plan_validator import validate_plan
+from ai_harness.workspace.project_config import load_project
+from ai_harness.workspace.resolver import resolve_project
+from ai_harness.workers.base import Worker
+
+EventSink = Callable[[Event], Awaitable[None]]
+
+
+@dataclass(frozen=True)
+class PreparedPlan:
+    request: Request
+    project_root: Path
+    project_id: str
+    plan_id: str
+    run_id: str
+    plan_json: str
+    planning_usage: dict[str, Any]
+
+    def plan(self) -> ExecutionPlan:
+        return ExecutionPlan.model_validate_json(self.plan_json)
+
+
+class ApplicationService:
+    def __init__(self, planner: Planner, worker: Worker, models: dict[str, set[str]], sink: EventSink, *, max_tasks: int = 8, context_budget: int = 32768, tools: frozenset[str] = frozenset()) -> None:
+        self.planner, self.worker, self.models, self.sink = planner, worker, models, sink
+        self.max_tasks, self.context_budget, self.tools = max_tasks, context_budget, tools
+        self._approved: set[str] = set()
+        self._prepared: dict[str, PreparedPlan] = {}
+        self._cancelled = False
+        self._running = False
+
+    async def _emit(self, kind: Any, prepared: PreparedPlan, task_id: str | None = None, **payload: Any) -> None:
+        await self.sink(Event(type=kind, project_id=prepared.project_id, run_id=prepared.run_id, plan_id=prepared.plan_id, task_id=task_id, payload=payload))
+
+    async def prepare(self, request: Request) -> PreparedPlan:
+        project, _ = resolve_project(request.project)
+        # IDs are harness-owned and isolate identical names in different paths.
+        import hashlib
+        project_id = hashlib.sha256(str(project.root).encode()).hexdigest()[:16]
+        plan_id, run_id = uuid4().hex, uuid4().hex
+        shell = PreparedPlan(request, project.root, project_id, plan_id, run_id, '', {})
+        await self._emit('PlanningStarted', shell)
+        try:
+            context = await asyncio.to_thread(collect_context, project, request.target, self.context_budget, available_tools=tuple(self.tools))
+            prompt = build_prompt(request.prompt, project, context, self.models, target=request.target, model=request.model, effort=request.effort, max_tasks=self.max_tasks)
+            plan, usage = await asyncio.to_thread(self.planner.plan, prompt)
+        except Exception as exc:
+            await self._emit('PlanningFailed', shell, error=str(exc))
+            raise
+        prepared = PreparedPlan(request, project.root, project_id, plan_id, run_id, plan.model_dump_json(), usage)
+        try:
+            self._validate(prepared, plan)
+        except Exception as exc:
+            await self._emit('PlanValidationFailed', prepared, error=str(exc))
+            raise
+        await self._emit('PlanningCompleted', prepared, usage=usage)
+        if plan.status == 'clarification_required':
+            await self._emit('ClarificationRequired', prepared, questions=plan.clarification_questions)
+        else:
+            self._prepared[plan_id] = prepared
+            await self._emit('PlanApprovalRequired', prepared, plan=plan.model_dump())
+        return prepared
+
+    def _validate(self, prepared: PreparedPlan, plan: ExecutionPlan) -> list[str]:
+        project = load_project(prepared.project_root)
+        return validate_plan(plan, project, self.models, max_tasks=self.max_tasks, target=prepared.request.target, model=prepared.request.model, effort=prepared.request.effort, tools=self.tools)
+
+    async def approve(self, prepared: PreparedPlan) -> None:
+        if self._prepared.get(prepared.plan_id) is not prepared:
+            raise ValueError('Unknown or already executed plan')
+        self._validate(prepared, prepared.plan())
+        self._approved.add(prepared.plan_id)
+        await self._emit('PlanApproved', prepared)
+
+    async def execute(self, prepared: PreparedPlan) -> RunResult:
+        if self._running:
+            raise RuntimeError('Another run is in progress')
+        if self._prepared.get(prepared.plan_id) is not prepared or prepared.plan_id not in self._approved:
+            raise PermissionError('Explicit plan approval required')
+        plan = prepared.plan()
+        order = self._validate(prepared, plan)
+        self._approved.remove(prepared.plan_id)
+        del self._prepared[prepared.plan_id]
+        self._running, self._cancelled = True, False
+        results: list[TaskResult] = []
+        outputs: dict[str, str] = {}
+        status = 'completed'
+        tasks = {task.task_id: task for task in plan.tasks}
+        try:
+            for task_id in order:
+                task = tasks[task_id]
+                if self._cancelled:
+                    status = 'cancelled'
+                    break
+                self._validate(prepared, plan)
+                project = load_project(prepared.project_root)
+                cwd = project.targets[task.target].path
+                dependencies = '\n'.join(f'{key}: {outputs[key][:4000]}' for key in task.dependencies)
+                prompt = f'{task.prompt}\n\nUser request and constraints:\n{prepared.request.prompt}'
+                if dependencies:
+                    prompt += f'\n\nPrior dependency results:\n{dependencies}'
+                await self._emit('TaskStarted', prepared, task_id, target=task.target, model=task.model, effort=task.effort)
+                async def emit(kind: str, payload: dict[str, Any]) -> None:
+                    await self._emit(kind, prepared, task_id, **payload)
+                try:
+                    result = await self.worker.run(prompt, cwd, task.model, task.effort, emit)
+                except Exception as exc:
+                    result = None
+                    error = str(exc)
+                else:
+                    error = result.error
+                task_status = result.status if result else 'failed'
+                if task_status not in ('completed', 'failed', 'cancelled'):
+                    task_status = 'failed'
+                row = TaskResult(task_id=task_id, status=task_status, output=result.output if result else '', error=error, requested_model=task.model, requested_effort=task.effort, effective_model=result.effective_model if result else None, effective_effort=result.effective_effort if result else None)
+                results.append(row)
+                outputs[task_id] = row.output
+                await self._emit({'completed': 'TaskCompleted', 'failed': 'TaskFailed', 'cancelled': 'TaskCancelled'}[task_status], prepared, task_id, result=row.model_dump(), usage=result.usage if result else None)
+                if task_status != 'completed':
+                    status = task_status
+                    break
+            for task_id in order:
+                if task_id not in {row.task_id for row in results}:
+                    task = tasks[task_id]
+                    results.append(TaskResult(task_id=task_id, status='skipped', requested_model=task.model, requested_effort=task.effort))
+            run = RunResult(project_id=prepared.project_id, run_id=prepared.run_id, plan_id=prepared.plan_id, status=status, tasks=results)
+            await self._emit({'completed': 'RunCompleted', 'failed': 'RunFailed', 'cancelled': 'RunCancelled'}[status], prepared, result=run.model_dump())
+            return run
+        finally:
+            self._running = False
+
+    async def respond_approval(self, request_id: str | int, decision: str) -> None:
+        await self.worker.respond(request_id, decision)
+
+    async def cancel(self) -> None:
+        self._cancelled = True
+        await self.worker.cancel()
