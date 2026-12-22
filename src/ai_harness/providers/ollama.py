@@ -3,7 +3,8 @@ from __future__ import annotations
 import json
 import time
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
+import socket
 from typing import Any
 
 
@@ -26,14 +27,26 @@ def generate(base_url: str, model: str, system: str, user: str, schema: dict[str
         if len(raw) > 2_000_000:
             raise PlannerError('Ollama response exceeds limit')
         data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise PlannerError('Invalid Ollama response object')
         if data.get('done') is not True or data.get('done_reason') == 'length':
             raise PlannerError('Incomplete Ollama response')
         content = data['message']['content']
         if not isinstance(content, str):
             raise PlannerError('Invalid Ollama content')
         return content, {'duration_seconds': time.monotonic() - started, 'input_tokens': data.get('prompt_eval_count'), 'output_tokens': data.get('eval_count')}
-    except (URLError, OSError, ValueError, KeyError, TypeError) as exc:
-        raise PlannerError(f'Ollama request failed: {type(exc).__name__}') from exc
+    except HTTPError as exc:
+        raise PlannerError(f'Ollama HTTP error {exc.code}') from exc
+    except URLError as exc:
+        if isinstance(exc.reason, (TimeoutError, socket.timeout)):
+            raise PlannerError('Ollama request timed out') from exc
+        raise PlannerError('Ollama connection failed') from exc
+    except (TimeoutError, socket.timeout) as exc:
+        raise PlannerError('Ollama request timed out') from exc
+    except json.JSONDecodeError as exc:
+        raise PlannerError('Invalid Ollama response JSON') from exc
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise PlannerError(f'Invalid or unavailable Ollama response: {type(exc).__name__}') from exc
 
 
 class OllamaProvider:
