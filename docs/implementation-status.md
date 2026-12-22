@@ -25,3 +25,4 @@
 - 이 샌드박스에서 App Server는 Codex 상태 DB 접근 거부로 시작되지 않았다. 기존 샌드박스 외 실행 요청은 `sandbox_approval: false`에 의해 자동 거절되었다. 동일 권한 요청을 반복하지 않는다.
 
 - Worker thread 시작 중 취소 요청을 보존해 turn ID 확인 후 interrupt한다. 계획 실패는 사용자 원문 없이 상태·확인 가능한 사용량과 경과 시간으로 기록한다. 변경: `workers/codex_app_server.py`, `application/service.py`, 관련 Mock 테스트. 설정 기본 Ollama 모델은 요청된 `qwen3:8b`이며 설치와 추론은 미검증이다.
+- 실제 Mac의 단계별 절차를 `docs/verification.md`에 추가했다. 읽기 전용 점검과 추론·파일 변경 승인 단계를 구분하며 Tovely 설정을 자동 수정하지 않는다.
