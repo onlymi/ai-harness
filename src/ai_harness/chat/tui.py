@@ -22,6 +22,7 @@ from prompt_toolkit.widgets import TextArea
 from ai_harness.application.service import ApplicationService, PreparedPlan
 from ai_harness.execution.request_queue import Request, RequestQueue
 from ai_harness.models.event import Event
+from ai_harness.workers.approval_manager import approval_choices
 
 
 class PlanLexer(Lexer):
@@ -141,7 +142,7 @@ class HarnessTUI:
             Window(FormattedTextControl(lambda: [('class:header', f'  CX Interactive {"[MOCK]" if self.mock else "[LIVE]"}                              {self.project.name} · {self.target}  ')]), height=1),
             self.log,
             ConditionalContainer(HSplit([Window(FormattedTextControl(' Execution Plan'), height=1), self.plan]), filter=Condition(lambda: bool(self.plan.text))),
-            ConditionalContainer(Window(self.menu, height=5), filter=Condition(lambda: bool(self._choices()))),
+            ConditionalContainer(Window(self.menu, height=6), filter=Condition(lambda: bool(self._choices()))),
             Window(FormattedTextControl(lambda: f' Queue: {len(self.queue.items())} · {self.status}'), height=1),
             self.separator,
             self.entry,
@@ -244,12 +245,7 @@ class HarnessTUI:
 
     def _choices(self) -> list[str]:
         if self.approval is not None:
-            method = self.approval['method']
-            if method == 'item/permissions/requestApproval':
-                return ['accept', 'decline']
-            if self.approval.get('params', {}).get('kind') == 'humanCommand':
-                return ['accept', 'decline', 'cancel']
-            return ['accept', 'acceptForSession', 'decline', 'cancel']
+            return approval_choices(self.approval['method'], self.approval.get('params', {}))
         return ['실행', '계획 상세 보기', '취소'] if self.prepared else []
 
     def _menu(self) -> StyleAndTextTuples:
@@ -258,13 +254,21 @@ class HarnessTUI:
             return [('', '')]
         title = ' Codex permission approval' if self.approval else ' 실행 계획을 승인하시겠습니까?'
         fragments: StyleAndTextTuples = [('', title + '\n')]
-        for i, choice in enumerate(choices):
+        start = max(0, self.menu_index - 4)
+        for i in range(start, min(len(choices), start + 5)):
+            choice = choices[i]
+            label = choice
+            if self.approval and choice.startswith('network:'):
+                item = self.approval.get('params', {}).get('proposedNetworkPolicyAmendments', [])[int(choice.split(':', 1)[1])]
+                label = f'{choice} ({item.get("action")} {item.get("host")})'
+            elif choice == 'acceptSimilar':
+                label = 'acceptSimilar (proposed command policy)'
             def select(event: Any, index: int = i) -> None:
                 if event.event_type == MouseEventType.MOUSE_UP:
                     self.menu_index = index
                     self.menu_selected = True
                     self.application.invalidate()
-            fragments.append(('class:selected' if i == self.menu_index else '', (' ❯ ' if i == self.menu_index else '   ') + choice + '\n', select))
+            fragments.append(('class:selected' if i == self.menu_index else '', (' ❯ ' if i == self.menu_index else '   ') + label + '\n', select))
         return fragments
 
     async def on_event(self, event: Event) -> None:

@@ -5,6 +5,7 @@ import contextlib
 from pathlib import Path
 from typing import Any, Sequence
 from ai_harness.workers.base import EventCallback, WorkerResult
+from ai_harness.workers.approval_manager import approval_result
 from ai_harness.workers.jsonrpc import JsonRpc, JsonRpcError
 
 APPROVALS = {'item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'item/permissions/requestApproval'}
@@ -95,6 +96,7 @@ class CodexAppServer:
         effective_effort = None
         output: list[str] = []
         usage: dict[str, Any] | None = None
+        file_paths: dict[str, list[str]] = {}
         try:
             started = await rpc.request('turn/start', {'threadId': self.thread_id, 'input': [{'type': 'text', 'text': prompt}], 'model': model, 'effort': effort})
             self.turn_id = started['turn']['id']
@@ -108,7 +110,7 @@ class CodexAppServer:
                 if request_id is not None:
                     if method in APPROVALS and params.get('threadId') == self.thread_id and params.get('turnId') == self.turn_id:
                         self.pending[request_id] = (method, params)
-                        await emit('ApprovalRequested', {'request_id': request_id, 'method': method, 'params': params})
+                        await emit('ApprovalRequested', {'request_id': request_id, 'method': method, 'params': params, 'cwd': params.get('cwd') or str(cwd), 'files': file_paths.get(params.get('itemId', ''), [])})
                     else:
                         await rpc.send({'id': request_id, 'error': {'code': -32601, 'message': 'Unsupported request'}})
                     continue
@@ -130,6 +132,8 @@ class CodexAppServer:
                     await emit('TaskOutput', {'method': method, 'delta': params['delta']})
                 elif method in ('item/started', 'item/completed'):
                     item = params.get('item', {})
+                    if item.get('type') == 'fileChange' and isinstance(item.get('id'), str):
+                        file_paths[item['id']] = [change['path'] for change in item.get('changes', []) if isinstance(change, dict) and isinstance(change.get('path'), str)]
                     if item.get('type') in ('agentMessage', 'commandExecution', 'fileChange'):
                         await emit('TaskOutput', {'method': method, 'item': item})
                 elif method == 'thread/tokenUsage/updated':
@@ -146,17 +150,7 @@ class CodexAppServer:
         if request_id not in self.pending:
             raise ValueError('Unknown approval request')
         method, params = self.pending[request_id]
-        if method == 'item/permissions/requestApproval':
-            if decision not in ('accept', 'decline'):
-                raise ValueError('Unsupported permissions decision')
-            result = {'permissions': params['permissions'] if decision == 'accept' else {}, 'scope': 'turn'}
-        else:
-            allowed = {'accept', 'decline', 'cancel', 'acceptForSession'}
-            if params.get('kind') == 'humanCommand':
-                allowed.discard('acceptForSession')
-            if decision not in allowed:
-                raise ValueError('Unsupported approval decision')
-            result = {'decision': decision}
+        result = approval_result(method, params, decision)
         await self._rpc().send({'id': request_id, 'result': result})
         del self.pending[request_id]
 

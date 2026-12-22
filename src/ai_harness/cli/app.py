@@ -15,6 +15,7 @@ from ai_harness.providers.ollama import OllamaProvider
 from ai_harness.routing.registry import load_registry
 from ai_harness.routing.catalog import ServerModel, describe, match_models, read_cache, refresh_catalog, routing_models, save_cache
 from ai_harness.workers.codex_app_server import CodexAppServer
+from ai_harness.workers.approval_manager import approval_choices
 from ai_harness.tracking.run_tracker import RunTracker
 from ai_harness.workspace.resolver import resolve_project
 
@@ -68,7 +69,8 @@ async def execute_request(text: str, project: Path, target: str | None, model: s
             if not sys.stdin.isatty():
                 decision = 'decline'
             else:
-                answer = await asyncio.to_thread(typer.prompt, 'Permission: accept / acceptForSession / decline / cancel', default='decline')
+                choices = approval_choices(event.payload['method'], event.payload['params'])
+                answer = await asyncio.to_thread(typer.prompt, 'Permission: ' + ' / '.join(choices), default='decline')
                 decision = str(answer)
             assert worker is not None
             await worker.respond(event.payload['request_id'], decision)
