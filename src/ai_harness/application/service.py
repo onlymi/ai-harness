@@ -62,8 +62,13 @@ class ApplicationService:
         shell = PreparedPlan(request, project.root, project_id, plan_id, run_id, '', {})
         await self._emit('PlanningStarted', shell)
         try:
+            await self._emit('ModelAvailabilityChecked', shell, available=len(self.models))
+            if not self.models:
+                raise ValueError('No enabled and server-confirmed models. Run cx models --refresh and configure a supported model.')
+            await self._emit('ContextCollectionStarted', shell)
             context = await asyncio.to_thread(collect_context, project, request.target, self.context_budget, available_tools=tuple(self.tools))
             prompt = build_prompt(request.prompt, project, context, self.models, target=request.target, model=request.model, effort=request.effort, max_tasks=self.max_tasks)
+            await self._emit('BackboneStarted', shell)
             plan, usage = await asyncio.to_thread(self.planner.plan, prompt)
         except Exception as exc:
             await self._emit('PlanningFailed', shell, error=str(exc))

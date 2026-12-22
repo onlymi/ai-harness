@@ -93,3 +93,11 @@
 - 검증: pytest 24개 통과, Pyright 오류 0개. Mock 결과이며 실제 모델 실행의 증거가 아니다.
 - 남은 작업: Phase 2~9에 기록한 미완료 사항, 실제 UI 동작·권한·취소·외부 연결 검증, 배포 리소스 경로 검증. 실제 모델 추론을 실행하지 않았다.
 - 추가 확인: 로컬에 이미 있는 setuptools를 이용해 editable 설치를 실행했고 `.venv/bin/cx --help`와 `cx models`가 동작한다. 일반 wheel 설치 및 checkout 외부 리소스 경로는 미검증이다.
+
+## TUI 입력 및 모델 확인 개선
+
+- 변경: `chat/tui.py`, `cli/app.py`, `routing/catalog.py`, `workers/codex_app_server.py`, `application/service.py`, `models/event.py` 및 관련 테스트.
+- TUI 입력 포커스와 Enter 처리를 명확히 하고, 빈 계획/승인 패널의 고정 공간을 제거했다. `/help`, `/models`, `/project`, `/queue`는 외부 연결 없이 로컬에서 동작한다. 일반 입력은 접수와 서비스 오류를 표시하며, 모델 확인·Context 수집·Backbone 호출·계획 상태를 구조화 이벤트로 표시한다.
+- `cx models --refresh` 및 TUI `/models refresh`는 실제 서버의 `model/list`를 조회한다. 서버가 반환한 `id`, `model`, `displayName`, effort를 구분하고 정확한 ID 일치와 설정의 enabled·effort 교집합만 실제 Routing에 사용한다. 확인된 마지막 목록은 `.cache`에 보관해 조회용으로 표시하며, 실행할 때는 서버를 다시 확인한다. 확인만으로 비활성 설정을 자동 활성화하지 않는다.
+- 검증: prompt_toolkit 파이프 입력과 터미널 렌더링에서 `/help`, `/models`, `/project`, `/queue` 및 서비스 미연결 오류 표시를 확인했다. 별도 Mock Server 모델 새로고침, ID 매핑·effort 교집합, 잘못된 ID·활성 모델 없음에서 Planner/Worker 미호출을 검증했다. pytest 29개 통과, Pyright 오류 0개.
+- 실제 환경: 이 샌드박스에서 `cx models --refresh`는 App Server 연결 종료로 실패했다. 실제 모델 목록과 effort는 여전히 미확인이며 Mock 데이터로 실제 확인을 주장하지 않는다. 기존 UI 기능과 Phase 2~10의 나머지 미완료 항목은 위 기록과 같다.

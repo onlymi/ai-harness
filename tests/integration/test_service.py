@@ -129,3 +129,23 @@ def test_full_mock_provider_and_mock_server_flow(tmp_path):
         finally:
             await worker.close()
     asyncio.run(run())
+
+
+def test_no_active_model_or_invalid_model_never_calls_planner_or_worker(tmp_path):
+    async def run():
+        (tmp_path / '.harness.toml').write_text('[project]\nname="X"\n[targets.shared]\npath="."\n')
+        system = tmp_path / 'prompt'
+        system.write_text('system')
+        provider, worker, events = Provider(), Worker(), []
+        async def sink(event):
+            events.append(event.type)
+        service = ApplicationService(Planner(provider, system), worker, {}, sink)
+        with pytest.raises(ValueError, match='No enabled'):
+            await service.prepare(Request(tmp_path, 'request'))
+        assert provider.calls == 0 and not worker.calls
+        assert events == ['PlanningStarted', 'ModelAvailabilityChecked', 'PlanningFailed']
+        service.models = {'mock': {'medium'}}
+        with pytest.raises(ValueError, match='Unavailable model'):
+            await service.prepare(Request(tmp_path, 'request', model='invalid', effort='medium'))
+        assert provider.calls == 0 and not worker.calls
+    asyncio.run(run())

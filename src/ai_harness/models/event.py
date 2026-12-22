@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
-EventType = Literal['RequestQueued', 'PlanningStarted', 'PlanningCompleted', 'PlanningFailed', 'ClarificationRequired', 'PlanValidationFailed', 'PlanApprovalRequired', 'PlanApproved', 'TaskStarted', 'TaskOutput', 'ApprovalRequested', 'ApprovalResolved', 'TokenUsageUpdated', 'TaskCompleted', 'TaskFailed', 'TaskCancelled', 'RunCompleted', 'RunFailed', 'RunCancelled']
+EventType = Literal['RequestQueued', 'PlanningStarted', 'ModelAvailabilityChecked', 'ContextCollectionStarted', 'BackboneStarted', 'PlanningCompleted', 'PlanningFailed', 'ClarificationRequired', 'PlanValidationFailed', 'PlanApprovalRequired', 'PlanApproved', 'TaskStarted', 'TaskOutput', 'ApprovalRequested', 'ApprovalResolved', 'TokenUsageUpdated', 'TaskCompleted', 'TaskFailed', 'TaskCancelled', 'RunCompleted', 'RunFailed', 'RunCancelled']
 
 
 class Event(BaseModel):

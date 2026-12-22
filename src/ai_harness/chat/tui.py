@@ -6,9 +6,11 @@ from typing import Any
 from prompt_toolkit.application import Application
 from prompt_toolkit.completion import WordCompleter
 from prompt_toolkit.document import Document
+from prompt_toolkit.filters import Condition
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 from prompt_toolkit.key_binding import KeyBindings
-from prompt_toolkit.layout import HSplit, Layout, Window
+from prompt_toolkit.layout import HSplit, Layout, Window, ConditionalContainer
+from prompt_toolkit.layout.dimension import Dimension
 from prompt_toolkit.layout.controls import FormattedTextControl
 from prompt_toolkit.styles import Style
 from prompt_toolkit.widgets import TextArea
@@ -29,23 +31,25 @@ class HarnessTUI:
         self.menu_index = 0
         self.busy = False
         self.status = 'starting'
-        self.log = TextArea(read_only=True, scrollbar=True, focusable=True, wrap_lines=True)
-        self.entry = TextArea(prompt='cx> ', multiline=True, height=3, completer=WordCompleter(['/help', '/queue', '/remove', '/stop', '/clear', '/stats', '/exit'], sentence=True))
+        self.initialization_error: str | None = None
+        self.log = TextArea(text='AI Harness · /help\n', read_only=True, scrollbar=True, focusable=True, wrap_lines=True, height=Dimension(min=3, weight=1))
+        self.entry = TextArea(prompt='cx> ', multiline=True, height=3, completer=WordCompleter(['/help', '/models', '/models refresh', '/project', '/queue', '/remove', '/stop', '/clear', '/stats', '/exit'], sentence=True))
         self.plan = TextArea(read_only=True, height=7, scrollbar=True)
         self.menu = FormattedTextControl(self._menu)
         bindings = KeyBindings()
 
-        @bindings.add('enter', eager=True)
-        def enter(event: Any) -> None:
-            if self.approval is not None or self.prepared is not None:
-                event.app.create_background_task(self.choose())
-            else:
-                text = self.entry.text.strip()
-                self.entry.buffer.reset()
-                if text:
-                    event.app.create_background_task(self.submit(text))
+        input_focus = Condition(lambda: self.application.layout.has_focus(self.entry))
 
-        @bindings.add('escape', 'enter', eager=True)
+        @bindings.add('enter', filter=input_focus, eager=True)
+        def enter(event: Any) -> None:
+            text = self.entry.text.strip()
+            if text:
+                self.entry.buffer.reset()
+                event.app.create_background_task(self.submit(text))
+            elif self.approval is not None or self.prepared is not None:
+                event.app.create_background_task(self.choose())
+
+        @bindings.add('escape', 'enter', filter=input_focus, eager=True)
         def newline(event: Any) -> None:
             self.entry.buffer.insert_text('\n')
 
@@ -87,8 +91,8 @@ class HarnessTUI:
         self.application: Application[None] = Application(layout=Layout(HSplit([
             Window(FormattedTextControl(lambda: [('class:header', f'  CX Interactive                                      {self.project.name} · {self.target}  ')]), height=1),
             self.log,
-            Window(FormattedTextControl(' Execution Plan'), height=1), self.plan,
-            Window(self.menu, height=4),
+            ConditionalContainer(HSplit([Window(FormattedTextControl(' Execution Plan'), height=1), self.plan]), filter=Condition(lambda: bool(self.plan.text))),
+            ConditionalContainer(Window(self.menu, height=5), filter=Condition(lambda: bool(self._choices()))),
             Window(FormattedTextControl(lambda: f' Queue: {len(self.queue.items())} · {self.status}'), height=1),
             self.entry,
             Window(FormattedTextControl(lambda: [('class:header', ' Auto Routing  ·  /help  ·  F2 log  ·  F4 latest  ·  Ctrl+C stop ')]), height=1),
@@ -122,8 +126,9 @@ class HarnessTUI:
             self._append(f"Permission request: {event.payload}")
         elif event.type == 'TaskOutput':
             self._append(str(event.payload.get('delta') or event.payload.get('item')))
-        elif event.type in ('TaskStarted', 'TaskCompleted', 'TaskFailed', 'RunCompleted', 'RunFailed'):
-            self._append(f'{event.type} {event.task_id or ""}')
+        elif event.type in ('PlanningStarted', 'ModelAvailabilityChecked', 'ContextCollectionStarted', 'BackboneStarted', 'PlanningCompleted', 'PlanningFailed', 'PlanValidationFailed', 'ClarificationRequired', 'PlanApprovalRequired', 'TaskStarted', 'TaskCompleted', 'TaskFailed', 'RunCompleted', 'RunFailed'):
+            labels = {'PlanningStarted': '계획 생성 시작', 'ModelAvailabilityChecked': '모델 사용 가능 여부 확인', 'ContextCollectionStarted': '프로젝트 Context 수집', 'BackboneStarted': 'Backbone 호출', 'PlanningCompleted': '계획 생성 완료', 'PlanApprovalRequired': '계획 승인 대기', 'PlanningFailed': '계획 생성 실패', 'PlanValidationFailed': '계획 검증 실패'}
+            self._append(f'{labels.get(event.type, event.type)} {event.task_id or ""}')
         self.application.invalidate()
 
     async def submit(self, text: str) -> None:
@@ -135,7 +140,18 @@ class HarnessTUI:
             self.log.buffer.set_document(Document(''), bypass_readonly=True)
             return
         if text == '/help':
-            self._append('/help /queue /remove N /stop /clear /exit · Alt+Enter newline')
+            self._append('/help /models [/refresh] /project /queue /remove N /stop /clear /stats /exit · Alt+Enter newline')
+            return
+        if text in ('/models', '/models refresh', '/models --refresh'):
+            await self.show_models(refresh=text != '/models')
+            return
+        if text == '/project':
+            from ai_harness.workspace.resolver import resolve_project
+            try:
+                project, _ = resolve_project(self.project)
+                self._append(f'Project: {project.name} · {project.root} · target: {self.target}')
+            except (OSError, ValueError) as exc:
+                self._append(f'Project not selected: {exc} · cwd: {self.project}')
             return
         if text == '/stats':
             from ai_harness.config.loader import load_settings
@@ -162,7 +178,7 @@ class HarnessTUI:
             self._append('Unknown command')
             return
         if not self.service:
-            self._append('Service unavailable')
+            self._append(f'❯ {text}\n요청 접수 · Service unavailable: {self.initialization_error or self.status}. Use /models refresh to retry.')
             return
         request = Request(self.project, text, self.target)
         if self.busy or self.prepared:
@@ -174,7 +190,7 @@ class HarnessTUI:
     async def _prepare(self, request: Request) -> None:
         assert self.service is not None
         self.busy = True
-        self._append(f'❯ {request.prompt}')
+        self._append(f'❯ {request.prompt}\n요청 접수 · 모델 사용 가능 여부 확인')
         try:
             prepared = await self.service.prepare(request)
             plan = prepared.plan()
@@ -190,6 +206,46 @@ class HarnessTUI:
         finally:
             self.busy = False
             self.application.invalidate()
+
+    async def show_models(self, *, refresh: bool = False) -> None:
+        from ai_harness.cli.app import MODEL_CACHE, ROOT
+        from ai_harness.config.loader import load_settings
+        from ai_harness.routing.catalog import describe, read_cache, refresh_catalog
+        from ai_harness.routing.registry import load_registry
+        try:
+            registry = load_registry(ROOT / 'config' / 'models.json')
+            if refresh:
+                self._append('App Server 모델 목록 확인 중…')
+                settings = load_settings()
+                catalog = await refresh_catalog((settings.codex_executable, 'app-server'), MODEL_CACHE)
+                self._append('실시간 모델 확인 완료')
+                # Refresh the worker-backed service only if it is not executing.
+                if not self.busy and self.prepared is None:
+                    await self.initialize_service()
+            else:
+                cached = read_cache(MODEL_CACHE)
+                catalog = cached[1] if cached else None
+                self._append(f'캐시 확인 시각: {cached[0]} (실행 시 재확인)' if cached else '서버 확인 전 · /models refresh')
+            self._append('\n'.join(describe(registry, catalog)))
+        except Exception as exc:
+            self._append(f'모델 조회 실패: {type(exc).__name__}: {exc}')
+
+    async def initialize_service(self) -> None:
+        from ai_harness.cli.app import setup
+        try:
+            service, worker = await setup(self.on_event)
+            if self.worker:
+                await self.worker.close()
+            self.service, self.worker = service, worker
+            self.initialization_error = None
+            self.status = 'ready' if service.models else 'no available models'
+            if not service.models:
+                self._append('활성화되고 서버에서 확인된 모델이 없습니다. /models refresh 후 설정을 확인하세요.')
+        except Exception as exc:
+            self.initialization_error = f'{type(exc).__name__}: {exc}'
+            self.status = 'unavailable'
+            self._append(f'App Server 연결 실패: {self.initialization_error}. 로컬 명령은 사용할 수 있습니다.')
+        self.application.invalidate()
 
     async def choose(self) -> None:
         if self.service is None:
@@ -225,17 +281,8 @@ class HarnessTUI:
             await self._prepare(request)
 
     async def run(self) -> None:
-        from ai_harness.cli.app import setup
-        async def initialize() -> None:
-            try:
-                self.service, self.worker = await setup(self.on_event)
-                self.status = 'ready'
-            except Exception as exc:
-                self.status = 'unavailable'
-                self._append(f'Initialization error: {exc}')
-            self.application.invalidate()
         async def start() -> None:
-            await initialize()
+            await self.initialize_service()
         def schedule() -> None:
             self.application.create_background_task(start())
         self.application.pre_run_callables.append(schedule)
