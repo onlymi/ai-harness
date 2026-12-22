@@ -21,7 +21,7 @@
 - Context 설정의 제외 규칙을 계획과 task별 Context 수집에 연결하고 해당 target의 AGENTS 지시만 Worker에 전달한다. 변경: `application/service.py`, `cli/app.py`, `tests/integration/test_service.py`.
 - 기존 모델 조회는 `cx models --refresh`, TUI `/models refresh`에서 실제 서버의 ID·모델명·effort를 조회한다. 실행 후보는 활성 설정과 서버의 정확한 일치만 허용한다. 캐시는 조회용이며 실행 시 다시 확인한다.
 - 기존 실행 기록은 프롬프트·출력·명령·권한 상세 대신 제한된 메타데이터를 저장한다. 저장된 계획은 재실행용이 아니다.
-- 현재 Mock 테스트: pytest 60개 통과, Pyright 오류 0개. 사용자가 일반 Mac 터미널에서 `cx --help`, `cx models`를 확인했다. 실제 추론, App Server의 model/list 및 권한 처리는 확인하지 않았다.
+- 현재 Mock 테스트: pytest 65개 통과, Pyright 오류 0개. 사용자가 일반 Mac 터미널에서 `cx --help`, `cx models`를 확인했다. 실제 추론, App Server의 model/list 및 권한 처리는 확인하지 않았다.
 - 이 샌드박스에서 App Server는 Codex 상태 DB 접근 거부로 시작되지 않았다. 기존 샌드박스 외 실행 요청은 `sandbox_approval: false`에 의해 자동 거절되었다. 동일 권한 요청을 반복하지 않는다.
 
 - Worker thread 시작 중 취소 요청을 보존해 turn ID 확인 후 interrupt한다. 계획 실패는 사용자 원문 없이 상태·확인 가능한 사용량과 경과 시간으로 기록한다. 변경: `workers/codex_app_server.py`, `application/service.py`, 관련 Mock 테스트. 설정 기본 Ollama 모델은 요청된 `qwen3:8b`이며 설치와 추론은 미검증이다.
@@ -44,3 +44,13 @@
 - `cx stats` 및 TUI `/stats`에서 task별 값뿐 아니라 미실행·계획 실패 Run의 Backbone 사용량도 조회한다. 확인되지 않은 값은 null을 유지한다.
 - TUI 대기열 제한을 공통 설정과 연결하고 승인 응답에 `ApprovalResolved` 이벤트를 추가했다. Mock TUI 전체 흐름에서 이벤트 기록을 확인한다.
 - Mock App Server 초기화 전 비정상 종료 시 프로세스 정리, 실패 후 대기열이 자동 실행되지 않는 동작을 테스트했다.
+
+## 잔여 요구사항의 명시적 분류
+
+- **Not Implemented:** `required_context`에 열거된 임의 파일의 안전한 선택적 전달 및 사용 가능한 MCP/도구 자동 탐색. 현재 Worker는 범위별 AGENTS와 프로젝트 메타데이터를 받으며 미등록 도구 요구는 거부한다.
+- **Not Implemented:** 유사 명령에 대한 execpolicy amendment 및 네트워크 정책 amendment 승인 UI. 현재 확인된 기본 허용·세션·거부·취소 중 해당 요청에 맞는 선택지만 표시한다.
+- **Partially Implemented:** 프로젝트 선택은 `/project list`와 경로 입력으로 제공하며 별도의 방향키 프로젝트 선택 메뉴는 없다. 비 Git 프로젝트에서 `.gitignore`가 있으면 전체 context를 보수적으로 제한한다.
+- **Partially Implemented:** 계획 생성 취소는 이미 진행된 Ollama HTTP 호출을 중단하지 않고 반환 후 계획을 폐기한다. 모든 종류의 비정상 종료에서 기록 보장은 검증하지 못했다.
+- **Mock Verified:** 단순·복합·frontend·backend·full-stack의 사전 작성된 Mock 계획에 대해 원본 요청, target 제약, 의존성 및 Worker 전달을 확인했다. 이는 Qwen의 실제 분해·선택 품질을 검증한 것이 아니다.
+- **Real Environment Verified:** 사용자가 확인한 Mac CLI 도움말과 모델 설정 조회, 별도 임시 venv의 wheel 리소스 조회. 나머지 실제 모델·권한·마우스 호환성 검증은 미실시다.
+- **Blocked by Environment:** 이 세션의 실제 App Server 상태 DB 접근. 같은 승인 요청은 반복하지 않았다. 실제 Ollama 모델 추론은 별도 승인 전 수행하지 않았다.

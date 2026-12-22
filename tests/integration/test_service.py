@@ -409,3 +409,41 @@ def test_rejected_plan_records_cancellation_and_never_runs(tmp_path):
         result = json.loads((tmp_path / 'runs' / prepared.project_id / prepared.run_id / 'result.json').read_text())
         assert result['status'] == 'cancelled' and not worker.calls
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(('request_text', 'targets', 'constraint'), [
+    ('단순 요청', ['shared'], 'auto'),
+    ('복합 요청', ['shared', 'frontend'], 'auto'),
+    ('프론트엔드 요청', ['frontend'], 'frontend'),
+    ('백엔드 요청', ['backend'], 'backend'),
+    ('풀스택 요청', ['backend', 'frontend'], 'auto'),
+])
+def test_mock_plans_preserve_request_and_target_constraints(tmp_path, request_text, targets, constraint):
+    async def run():
+        (tmp_path / 'frontend').mkdir()
+        (tmp_path / 'backend').mkdir()
+        (tmp_path / '.harness.toml').write_text('[project]\nname="X"\n[targets.shared]\npath="."\n[targets.frontend]\npath="frontend"\n[targets.backend]\npath="backend"\n')
+        prompt_file = tmp_path / 'prompt'
+        prompt_file.write_text('system')
+        class ProviderForScenario:
+            calls = 0
+            def generate(self, system, user, schema):
+                self.calls += 1
+                assert json.loads(user)['user_request'] == request_text
+                tasks = []
+                for index, target in enumerate(targets):
+                    row = task(f'T{index + 1}', [f'T{index}'] if index else [])
+                    row['target'] = target
+                    tasks.append(row)
+                return json.dumps(dict(schema_version='1.0', status='ready', goal=request_text, requirements=[dict(requirement_id='R1', description=request_text)], clarification_questions=[], tasks=tasks)), {}
+        provider, worker = ProviderForScenario(), Worker()
+        async def sink(event):
+            pass
+        service = ApplicationService(Planner(provider, prompt_file), worker, {'mock': {'medium'}}, sink)
+        prepared = await service.prepare(Request(tmp_path, request_text, constraint))
+        await service.approve(prepared)
+        result = await service.execute(prepared)
+        assert result.status == 'completed' and provider.calls == 1
+        assert len(worker.calls) == len(targets)
+        assert all(request_text in call[0] for call in worker.calls)
+    asyncio.run(run())
