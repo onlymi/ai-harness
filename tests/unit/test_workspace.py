@@ -39,3 +39,22 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(context.project_instructions, 'root')
         self.assertEqual(context.target_instructions, (('frontend/AGENTS.md', 'fro'),))
         self.assertEqual(collect_context(load_project(self.root), 'auto').target_instructions, ())
+
+    def test_context_project_isolation_and_manifest_names_only(self):
+        other = self.root / 'other'
+        other.mkdir()
+        (other / 'AGENTS.md').write_text('other secret')
+        (self.root / 'frontend' / 'package.json').write_text('{"secret":"never send"}')
+        (self.root / '.env').write_text('SECRET=never-send')
+        context = collect_context(load_project(self.root), 'frontend')
+        self.assertIn('frontend/package.json', context.target_manifests)
+        self.assertNotIn('never send', repr(context))
+        self.assertNotIn('other secret', repr(context))
+        self.assertNotIn('.env', repr(context))
+
+    def test_exclusions_and_utf8_budget(self):
+        (self.root / 'AGENTS.md').write_text('가나다')
+        (self.root / 'frontend' / 'AGENTS.md').write_text('frontend')
+        context = collect_context(load_project(self.root), 'frontend', 4, exclude=('frontend/AGENTS.md',))
+        self.assertLessEqual(len(context.project_instructions.encode()), 4)
+        self.assertEqual(context.target_instructions, ())

@@ -1,9 +1,14 @@
-"""Collect only scoped instruction files, without traversing project source."""
+"""Collect bounded, scoped project metadata and instruction files."""
 from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
+import fnmatch
 import subprocess
 from ai_harness.workspace.project_config import Project
+
+# Only names of recognized manifests are included; their contents may contain secrets.
+MANIFESTS = ('pyproject.toml', 'package.json', 'Cargo.toml', 'go.mod', 'Package.swift', 'pubspec.yaml', 'build.gradle', 'build.gradle.kts')
+EXCLUDED = frozenset({'.git', '.venv', 'venv', 'node_modules', '__pycache__', '.cache', 'dist', 'build', '.env', '.aws', '.ssh'})
 
 
 @dataclass(frozen=True)
@@ -12,42 +17,71 @@ class Context:
     target: str
     project_instructions: str
     target_instructions: tuple[tuple[str, str], ...]
+    project_structure: tuple[str, ...] = ()
+    project_manifests: tuple[str, ...] = ()
+    target_manifests: tuple[str, ...] = ()
+    available_tools: tuple[str, ...] = ()
 
 
-def _read(root: Path, path: Path, remaining: int) -> str:
-    if not path.is_file() or not path.resolve().is_relative_to(root):
-        return ""
-    # Respect Git ignore decisions when the project is a Git repository.
-    result = subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "--", str(path)], capture_output=True, check=False)
-    if result.returncode == 0:
-        return ""
-    with path.open("rb") as stream:
-        return stream.read(remaining).decode("utf-8", errors="replace")
+def _allowed(root: Path, path: Path, exclude: tuple[str, ...]) -> bool:
+    try:
+        rel = path.relative_to(root)
+        resolved = path.resolve(strict=True)
+    except (ValueError, OSError):
+        return False
+    if not resolved.is_relative_to(root) or any(p in EXCLUDED or p.startswith('.env.') for p in rel.parts):
+        return False
+    if any(fnmatch.fnmatch(rel.as_posix(), pattern) for pattern in exclude):
+        return False
+    try:
+        result = subprocess.run(['git', '-C', str(root), 'check-ignore', '-q', '--', str(rel)], capture_output=True, check=False)
+    except OSError:
+        # Fail closed if ignore rules cannot be consulted.
+        return False
+    # 128 means not a Git repository. Its files cannot have Git ignore rules enforced.
+    if result.returncode not in (1, 128):
+        return False
+    return True
 
 
-def collect_context(project: Project, target: str, max_bytes: int = 32768) -> Context:
+def _read(root: Path, path: Path, remaining: int, exclude: tuple[str, ...]) -> str:
+    if remaining <= 0 or not path.is_file() or not _allowed(root, path, exclude):
+        return ''
+    with path.open('rb') as stream:
+        # Drop partial UTF-8 codepoints so the encoded result stays within budget.
+        return stream.read(remaining).decode('utf-8', errors='ignore')
+
+
+def _manifests(root: Path, directory: Path, exclude: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(str((directory / name).relative_to(root)) for name in MANIFESTS if (directory / name).is_file() and _allowed(root, directory / name, exclude))
+
+
+def collect_context(project: Project, target: str, max_bytes: int = 32768, *, exclude: tuple[str, ...] = (), available_tools: tuple[str, ...] = ()) -> Context:
     if max_bytes < 0:
-        raise ValueError("max_bytes must be nonnegative")
-    if target != "auto" and target not in project.targets:
-        raise ValueError(f"Unknown target: {target}")
+        raise ValueError('max_bytes must be nonnegative')
+    if target != 'auto' and target not in project.targets:
+        raise ValueError(f'Unknown target: {target}')
     root = project.root.resolve(strict=True)
-    project_text = _read(root, root / "AGENTS.md", max_bytes)
-    remaining = max(0, max_bytes - len(project_text.encode("utf-8")))
+    project_text = _read(root, root / 'AGENTS.md', max_bytes, exclude)
+    remaining = max_bytes - len(project_text.encode('utf-8'))
     instructions: list[tuple[str, str]] = []
-    if target != "auto":
+    target_manifests: tuple[str, ...] = ()
+    if target != 'auto':
         path = project.targets[target].path.resolve(strict=True)
-        if not path.is_relative_to(root):
-            raise ValueError("Target escaped project")
+        if not path.is_relative_to(root) or not path.is_dir():
+            raise ValueError('Target escaped project or is not a directory')
         for parent in reversed(path.relative_to(root).parents):
-            if parent != Path("."):
-                file = root / parent / "AGENTS.md"
-                text = _read(root, file, remaining)
-                remaining = max(0, remaining - len(text.encode("utf-8")))
+            if parent != Path('.'):
+                file = root / parent / 'AGENTS.md'
+                text = _read(root, file, remaining, exclude)
+                remaining -= len(text.encode('utf-8'))
                 if text:
                     instructions.append((str(file.relative_to(root)), text))
         if path != root:
-            file = path / "AGENTS.md"
-            text = _read(root, file, remaining)
+            file = path / 'AGENTS.md'
+            text = _read(root, file, remaining, exclude)
             if text:
                 instructions.append((str(file.relative_to(root)), text))
-    return Context(project.name, target, project_text, tuple(instructions))
+            target_manifests = _manifests(root, path, exclude)
+    structure = tuple(sorted(p.name + ('/' if p.is_dir() else '') for p in root.iterdir() if _allowed(root, p, exclude) and not p.name.startswith('.')))[:100]
+    return Context(project.name, target, project_text, tuple(instructions), structure, _manifests(root, root, exclude), target_manifests, available_tools)
