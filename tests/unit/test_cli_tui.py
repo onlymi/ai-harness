@@ -90,3 +90,33 @@ def test_human_command_does_not_show_session_approval():
     ui = HarnessTUI()
     ui.approval = {'method': 'item/commandExecution/requestApproval', 'params': {'kind': 'humanCommand'}}
     assert 'acceptForSession' not in ui._choices()
+
+
+def test_cli_default_target_tracks_current_directory(monkeypatch, tmp_path):
+    import importlib
+    module = importlib.import_module('ai_harness.cli.app')
+    from ai_harness.execution.request_queue import Request
+    from ai_harness.models.plan import ExecutionPlan
+    frontend = tmp_path / 'frontend'
+    frontend.mkdir()
+    (tmp_path / '.harness.toml').write_text('[project]\nname="X"\n[targets.frontend]\npath="frontend"\n')
+    captured = []
+    class Prepared:
+        def plan(self):
+            return ExecutionPlan.model_validate(dict(schema_version='1.0', status='clarification_required', goal='x', requirements=[], clarification_questions=['?'], tasks=[]))
+    class Service:
+        async def prepare(self, request: Request):
+            captured.append(request)
+            return Prepared()
+    class Worker:
+        async def close(self):
+            pass
+    async def setup(sink):
+        return Service(), Worker()
+    monkeypatch.setattr(module, 'setup', setup)
+    result = CliRunner().invoke(module.app, ['plan', '--project', str(frontend), 'hello'])
+    assert result.exit_code == 0, result.output
+    assert captured[-1].target == 'frontend'
+    result = CliRunner().invoke(module.app, ['plan', '--project', str(frontend), '--target', 'auto', 'hello'])
+    assert result.exit_code == 0, result.output
+    assert captured[-1].target == 'auto'

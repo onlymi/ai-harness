@@ -218,3 +218,60 @@ def test_model_revoked_after_approval_blocks_worker(tmp_path):
             await service.execute(prepared)
         assert not worker.calls and provider.calls == 1
     asyncio.run(run())
+
+
+def test_end_to_end_mock_through_tui(tmp_path):
+    import io
+    import sys
+    from prompt_toolkit.application.current import create_app_session
+    from prompt_toolkit.data_structures import Size
+    from prompt_toolkit.input.defaults import create_pipe_input
+    from prompt_toolkit.output.vt100 import Vt100_Output
+    from ai_harness.chat.tui import HarnessTUI
+    from ai_harness.tracking.run_tracker import RunTracker
+    from ai_harness.workers.codex_app_server import CodexAppServer
+    async def wait_for(predicate):
+        for _ in range(150):
+            if predicate():
+                return
+            await asyncio.sleep(.02)
+        raise AssertionError('Timed out waiting for TUI state')
+    async def run():
+        (tmp_path / '.harness.toml').write_text('[project]\nname="X"\n[targets.shared]\npath="."\n')
+        system = tmp_path / 'system.md'
+        system.write_text('planner')
+        class Backbone:
+            calls = 0
+            def generate(self, system, user, schema):
+                self.calls += 1
+                row = task('T1', [])
+                row['model'] = 'mock-model'
+                return json.dumps(dict(schema_version='1.0', status='ready', goal='goal', requirements=[dict(requirement_id='R1', description='req')], clarification_questions=[], tasks=[row])), {'input_tokens': 11}
+        backbone = Backbone()
+        script = Path(__file__).parents[1] / 'fixtures' / 'mock_app_server.py'
+        worker = CodexAppServer((sys.executable, str(script)))
+        await worker.start()
+        try:
+            output = Vt100_Output(io.StringIO(), lambda: Size(rows=30, columns=100), term='xterm-256color', enable_cpr=False)
+            with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
+                ui = HarnessTUI()
+                ui.project = tmp_path
+                ui.service = ApplicationService(Planner(backbone, system), worker, {'mock-model': {'medium'}}, ui.on_event, tracker=RunTracker(tmp_path / 'runs'))
+                running = asyncio.create_task(ui.application.run_async())
+                await asyncio.sleep(.05)
+                pipe.send_text('test request\r')
+                await wait_for(lambda: ui.prepared is not None)
+                assert not worker.thread_id
+                pipe.send_text('\r')
+                await wait_for(lambda: ui.approval is not None)
+                pipe.send_text('\x1b[B\x1b[B\r')
+                await wait_for(lambda: bool(ui.history))
+                assert ui.history[-1]['status'] == 'completed'
+                assert backbone.calls == 1 and 'hello' in ui.log.text
+                records = list((tmp_path / 'runs').glob('*/*/usage.json'))
+                assert len(records) == 1 and json.loads(records[0].read_text())['tasks']['T1']['input_tokens'] == 5
+                ui.application.exit()
+                await running
+        finally:
+            await worker.close()
+    asyncio.run(run())

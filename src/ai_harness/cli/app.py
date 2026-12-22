@@ -16,6 +16,7 @@ from ai_harness.routing.registry import load_registry
 from ai_harness.routing.catalog import ServerModel, describe, read_cache, refresh_catalog, routing_models, save_cache
 from ai_harness.workers.codex_app_server import CodexAppServer
 from ai_harness.tracking.run_tracker import RunTracker
+from ai_harness.workspace.resolver import resolve_project
 
 app = typer.Typer(no_args_is_help=False)
 ROOT = resource_root()
@@ -52,7 +53,9 @@ def render(plan) -> None:
     typer.echo(json.dumps(plan.model_dump(), ensure_ascii=False, indent=2))
 
 
-async def execute_request(text: str, project: Path, target: str, model: str | None, effort: str | None, run: bool) -> None:
+async def execute_request(text: str, project: Path, target: str | None, model: str | None, effort: str | None, run: bool) -> None:
+    _, inferred_target = resolve_project(project)
+    selected_target = target if target is not None else inferred_target
     worker: CodexAppServer | None = None
     async def sink(event: Event) -> None:
         if event.type == 'TaskOutput':
@@ -68,7 +71,7 @@ async def execute_request(text: str, project: Path, target: str, model: str | No
             await worker.respond(event.payload['request_id'], decision)
     service, worker = await setup(sink)
     try:
-        prepared = await service.prepare(Request(project, text, target, model, effort))
+        prepared = await service.prepare(Request(project, text, selected_target, model, effort))
         plan = prepared.plan()
         render(plan)
         if not run or plan.status != 'ready':
@@ -86,7 +89,7 @@ async def execute_request(text: str, project: Path, target: str, model: str | No
         await worker.close()
 
 
-def launch(text: str, project: Path, target: str, model: str | None, effort: str | None, run: bool) -> None:
+def launch(text: str, project: Path, target: str | None, model: str | None, effort: str | None, run: bool) -> None:
     try:
         asyncio.run(execute_request(text, project, target, model, effort, run))
     except (OSError, RuntimeError, ValueError) as exc:
@@ -95,13 +98,13 @@ def launch(text: str, project: Path, target: str, model: str | None, effort: str
 
 
 @app.command()
-def plan(prompt: str, project: Path = typer.Option(Path('.')), target: str = typer.Option('auto'), model: str | None = typer.Option(None), effort: str | None = typer.Option(None)) -> None:
+def plan(prompt: str, project: Path = typer.Option(Path('.')), target: str | None = typer.Option(None), model: str | None = typer.Option(None), effort: str | None = typer.Option(None)) -> None:
     """Create and validate a plan without executing it."""
     launch(prompt, project, target, model, effort, False)
 
 
 @app.command()
-def run(prompt: str, project: Path = typer.Option(Path('.')), target: str = typer.Option('auto'), model: str | None = typer.Option(None), effort: str | None = typer.Option(None)) -> None:
+def run(prompt: str, project: Path = typer.Option(Path('.')), target: str | None = typer.Option(None), model: str | None = typer.Option(None), effort: str | None = typer.Option(None)) -> None:
     """Create a plan and ask for explicit approval before execution."""
     launch(prompt, project, target, model, effort, True)
 
