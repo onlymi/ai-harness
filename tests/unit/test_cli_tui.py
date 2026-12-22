@@ -11,6 +11,7 @@ def test_cli_help_and_models():
     assert runner.invoke(app, ['--help']).exit_code == 0
     result = runner.invoke(app, ['models'])
     assert result.exit_code == 0 and 'enabled=False' in result.stdout
+    assert runner.invoke(app, ['--mock', 'run', 'test']).exit_code != 0
 
 
 def test_tui_event_creates_permission_menu():
@@ -163,3 +164,19 @@ def test_separator_drag_updates_input_height():
     ui._resize_mouse(mouse(MouseEventType.MOUSE_MOVE, 10), fallback)
     ui._resize_mouse(mouse(MouseEventType.MOUSE_UP, 10), fallback)
     assert ui.input_height == 5 and ui.drag_origin is None
+
+
+def test_explicit_mock_mode_does_not_use_app_server(tmp_path):
+    async def run():
+        (tmp_path / '.harness.toml').write_text('[project]\nname="X"\n[targets.shared]\npath="."\n')
+        ui = HarnessTUI(mock=True)
+        ui.project = tmp_path
+        await ui.initialize_service()
+        assert '[MOCK]' in ui.log.text
+        assert ui.service is not None
+        prepared = await ui.service.prepare(__import__('ai_harness.execution.request_queue', fromlist=['Request']).Request(tmp_path, 'test'))
+        await ui.service.approve(prepared)
+        result = await ui.service.execute(prepared)
+        assert result.status == 'completed' and '[MOCK]' in result.tasks[0].output
+        assert not (tmp_path / '.runs').exists()
+    asyncio.run(run())

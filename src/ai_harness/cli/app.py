@@ -150,7 +150,9 @@ def stats(group_by: str | None = typer.Option(None, '--group-by', help='Group by
 
 
 @app.callback(invoke_without_command=True)
-def main(ctx: typer.Context) -> None:
+def main(ctx: typer.Context, mock: bool = typer.Option(False, '--mock', help='Run the TUI with a simulated backend.')) -> None:
+    if mock and ctx.invoked_subcommand is not None:
+        raise typer.BadParameter('--mock applies only to the TUI')
     if ctx.invoked_subcommand is None:
         from ai_harness.chat.tui import run_tui
-        run_tui()
+        run_tui(mock=mock)

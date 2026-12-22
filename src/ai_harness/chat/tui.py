@@ -35,7 +35,8 @@ class PlanLexer(Lexer):
 
 
 class HarnessTUI:
-    def __init__(self) -> None:
+    def __init__(self, *, mock: bool = False) -> None:
+        self.mock = mock
         self.service: ApplicationService | None = None
         self.worker: Any = None
         self.project = Path.cwd()
@@ -136,7 +137,7 @@ class HarnessTUI:
                 event.app.exit()
 
         self.application: Application[None] = Application(layout=Layout(HSplit([
-            Window(FormattedTextControl(lambda: [('class:header', f'  CX Interactive                                      {self.project.name} · {self.target}  ')]), height=1),
+            Window(FormattedTextControl(lambda: [('class:header', f'  CX Interactive {"[MOCK]" if self.mock else "[LIVE]"}                              {self.project.name} · {self.target}  ')]), height=1),
             self.log,
             ConditionalContainer(HSplit([Window(FormattedTextControl(' Execution Plan'), height=1), self.plan]), filter=Condition(lambda: bool(self.plan.text))),
             ConditionalContainer(Window(self.menu, height=5), filter=Condition(lambda: bool(self._choices()))),
@@ -498,6 +499,9 @@ class HarnessTUI:
             self.application.invalidate()
 
     async def show_models(self, *, refresh: bool = False) -> None:
+        if self.mock:
+            self._append('[MOCK] mock-model: medium · no server or inference')
+            return
         from ai_harness.cli.app import MODEL_CACHE, ROOT
         from ai_harness.config.loader import load_settings
         from ai_harness.routing.catalog import describe, read_cache, refresh_catalog
@@ -522,6 +526,15 @@ class HarnessTUI:
 
     async def initialize_service(self) -> None:
         from ai_harness.cli.app import setup
+        if self.mock:
+            from ai_harness.application.mock import MockBackbone, MockWorker
+            from ai_harness.config.resources import resource_root
+            from ai_harness.planner.planner import Planner
+            self.worker = MockWorker()
+            self.service = ApplicationService(Planner(MockBackbone(), resource_root() / 'prompts' / 'planner.md'), self.worker, {'mock-model': {'medium'}}, self.on_event)
+            self.status = 'MOCK · ready'
+            self._append('[MOCK] 시뮬레이션: 실제 모델 호출이나 프로젝트 변경이 없습니다.')
+            return
         try:
             service, worker = await setup(self.on_event)
             if self.worker:
@@ -597,5 +610,5 @@ class HarnessTUI:
                 await self.worker.close()
 
 
-def run_tui() -> None:
-    asyncio.run(HarnessTUI().run())
+def run_tui(*, mock: bool = False) -> None:
+    asyncio.run(HarnessTUI(mock=mock).run())

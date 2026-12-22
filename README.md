@@ -30,7 +30,7 @@ The current context collector includes scoped `AGENTS.md` instructions, limited 
 
 ## Usage
 
-- `cx` starts the current full-screen TUI.
+- `cx` starts the full-screen TUI. `cx --mock` starts a clearly labelled simulation that does not call models or modify projects; `--mock` is only available for the TUI.
 - `cx plan "request" --project PATH` creates a validated plan without executing tasks.
 - `cx run "request" --project PATH` displays the plan and requires an explicit `run` response before execution. `--target`, `--model` and `--effort` can constrain selection.
 - `cx models` shows configured candidates and cached confirmation status; `cx models --refresh` queries the app-server. The TUI supports `/models` and `/models refresh`. Confirmation is rechecked live before execution, and only explicitly enabled entries matching server IDs and efforts become routing candidates. `cx config` and `cx stats` show settings and recorded task usage.

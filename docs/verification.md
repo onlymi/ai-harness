@@ -98,7 +98,7 @@ cd "$HARNESS_TEST_PROJECT"
 cx
 ```
 
-`/help`, `/project`, `/models`, `/queue`의 응답과 `/models refresh`를 확인한다. 실제 계획 생성에는 모델 호출 승인이 필요하다. 계획·권한 승인 메뉴, 한글 입력, 창 크기 변경과 종료를 사용하는 터미널에서 확인하고, 아직 구현되지 않은 기능은 [구현 상태](implementation-status.md)에 기록한다.
+`/help`, `/project`, `/models`, `/queue`의 응답과 `/models refresh`를 확인한다. 실제 모델 호출 없이 UI 흐름을 점검하려면 `cx --mock`을 사용할 수 있으며 화면에 `[MOCK]`가 표시된다. 실제 계획 생성에는 모델 호출 승인이 필요하다. 계획·권한 승인 메뉴, 한글 입력, 창 크기 변경과 종료를 사용하는 터미널에서 확인하고, 아직 구현되지 않은 기능은 [구현 상태](implementation-status.md)에 기록한다.
 
 ## 12. Tovely 연동
 
