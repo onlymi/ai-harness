@@ -24,3 +24,6 @@ include = ["src", "tests"]
 pythonVersion = "3.12"
 venvPath = "."
 venv = ".venv"
+
+[project.scripts]
+cx = "ai_harness.cli.app:app"

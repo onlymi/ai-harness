@@ -69,3 +69,11 @@
 - 변경: `application/service.py`, `execution/request_queue.py`, `workers/base.py`, `tests/integration/test_service.py`.
 - Mock 검증: 승인 전 Worker 미실행, 승인 후 단일 Planner 호출, 의존성 순서와 선행 결과·cwd·모델 전달, 계획 재실행 방지 및 대기 요청 수정. pytest 17개 통과, Pyright 오류 0개.
 - 남은 작업: CLI/TUI 연동, 실패·취소·승인 UI와 실행 기록 통합 및 추가 예외 경로 검증. Mock은 실제 Codex 실행을 뜻하지 않는다.
+
+## Phase 8 — CLI 및 TUI
+
+- 상태: 기본 연결 진행 중이며 미완료. `cx` entry point, `plan`, `run`, `models`, `config`, 구조화 이벤트 기반 prompt_toolkit 화면과 계획·권한 승인 선택을 추가했다.
+- 변경: `pyproject.toml`, `cli/app.py`, `chat/tui.py`, `tests/unit/test_cli_tui.py`.
+- Mock 검증: CLI 도움말 및 비활성 모델 표시, 승인 이벤트의 TUI 메뉴 표시. 전체 pytest 19개 통과, Pyright 오류 0개.
+- 남은 작업: 전체 slash 명령, TUI 마우스 승인 선택·드래그 복사·크기 조절·로그 탐색, 큐 편집 및 실패 후 정책, 통계, 다양한 터미널에서의 실제 화면과 키 조작 검증. Mock 모드 UI 제공도 아직 없다. 실제 서버 연결이 실패하는 환경에서는 초기화 오류를 표시한다.
+- 실제 검증: App Server는 `.codex` 데이터베이스 접근 거부로 실행 실패. 샌드박스 외부 실행 요청은 `sandbox_approval: false` 정책에 의해 자동 거절되었다. 실제 모델이나 승인 흐름은 미검증.
