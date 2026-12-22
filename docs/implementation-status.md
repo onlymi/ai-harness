@@ -55,3 +55,10 @@
 - 파일: `src/ai_harness/workers/jsonrpc.py`, `tests/unit/test_jsonrpc.py`.
 - 검증: 모의 스트림에서 역순 응답과 서버 요청 ID 구분. 전체 pytest 14개 통과, Pyright 오류 0개.
 - 남은 작업: 프로세스 수명주기, thread/turn, 모델 목록, 취소 및 승인 처리와 통합 테스트 전부. 실제 app-server 시작은 샌드박스의 `Operation not permitted`로 실패했다.
+
+### Phase 6 Worker 추가 진행
+
+- 변경: `workers/base.py`, `workers/codex_app_server.py`, `tests/fixtures/mock_app_server.py`, `tests/unit/test_codex_worker.py`.
+- 구현: stdio 프로세스, 초기화, 페이지별 모델 목록, task별 thread 및 turn, 모델·effort 요청, delta·item·토큰 이벤트, 승인 ID 응답, interrupt 및 종료. 사용자 승인 선택을 자동으로 내리지 않는다.
+- Mock 검증: 실제 별도 Mock 프로세스로 초기화, 모델 조회, 요청 파라미터, 출력, 승인 거부 응답 ID, 토큰 및 정상 종료 확인. pytest 15개 통과, Pyright 오류 0개.
+- 남은 작업: 취소·비정상 종료·동시 이벤트·다양한 승인 유형의 추가 검증, 상위 서비스 연결. 실제 App Server, 실제 적용 모델·effort와 실제 권한 메뉴는 아직 미검증이다. turn에 전달한 effort의 실제 적용값은 확인할 수 없어 null로 둔다.
