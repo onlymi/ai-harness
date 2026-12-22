@@ -22,3 +22,5 @@ pythonpath = ["src"]
 [tool.pyright]
 include = ["src", "tests"]
 pythonVersion = "3.12"
+venvPath = "."
+venv = ".venv"

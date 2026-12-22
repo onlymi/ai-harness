@@ -26,3 +26,11 @@
 - 공통 `config/settings.toml`, 호출 디렉터리에 독립적인 설정 로더와 명시적으로 설정된 workspace 자식 프로젝트 목록을 추가했다.
 - 테스트는 임시 프로젝트에만 실행하며, 외부 프로젝트 파일을 생성하거나 변경하지 않았다.
 - CLI/TUI 프로젝트 선택 및 실제 통합은 해당 Phase에서 연결해야 한다. 패키지 설치 시 공통 리소스 경로도 통합 검증이 필요하다.
+
+## Phase 3 — Model Registry 및 Data Models
+
+- 상태: 구현 진행 중. Pydantic 계획 모델과 생성된 JSON Schema를 유지하고 결과·이벤트 모델 및 서버 확인 결과와 설정을 교차 검증하는 모델 레지스트리를 추가했다.
+- 파일: `config/models.json`, `src/ai_harness/routing/registry.py`, `src/ai_harness/models/`, `tests/unit/test_registry.py`.
+- 검증: 모의 서버 모델 목록과 설정의 교집합, 비활성 모델, 중복 ID 테스트. 전체 pytest 10개 통과.
+- 실제 확인: Codex 0.179.0은 이 샌드박스에서 `Operation not permitted`로 app-server 시작 실패. 후보 ID와 effort는 확인되지 않았으며 모두 기본 비활성화되어 있다. 실제 사용 가능한 목록은 아직 확인하지 못했다.
+- 남은 작업: app-server의 실제 `model/list` 응답 연결, 전체 필드 및 시스템 통합 검증.
