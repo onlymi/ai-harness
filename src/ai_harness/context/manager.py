@@ -92,3 +92,24 @@ def collect_context(project: Project, target: str, max_bytes: int = 32768, *, ex
             target_manifests = _manifests(root, path, exclude)
     structure = tuple(sorted(p.name + ('/' if p.is_dir() else '') for p in root.iterdir() if _allowed(root, p, exclude) and not p.name.startswith('.')))[:100]
     return Context(project.name, target, project_text, tuple(instructions), structure, _manifests(root, root, exclude), target_manifests, available_tools)
+
+
+def load_request_file(project: Project, name: str, *, exclude: tuple[str, ...] = (), max_bytes: int = 65536) -> str:
+    """Read a bounded project file as input, excluding likely credentials."""
+    root = project.root.resolve(strict=True)
+    candidate = root / name
+    if Path(name).is_absolute() or not candidate.is_file() or not _allowed(root, candidate, exclude):
+        raise ValueError('File is outside the project, excluded, or unavailable')
+    resolved = candidate.resolve(strict=True)
+    parts = [part.lower() for part in resolved.relative_to(root).parts]
+    forbidden = ('secret', 'token', 'password', 'credential', 'private', 'id_rsa', 'id_ed25519')
+    if any(any(word in part for word in forbidden) for part in parts) or resolved.suffix.lower() in ('.pem', '.key', '.p12', '.pfx', '.sqlite', '.db'):
+        raise ValueError('Sensitive file cannot be loaded')
+    with resolved.open('rb') as stream:
+        data = stream.read(max_bytes + 1)
+    if len(data) > max_bytes or b'\0' in data:
+        raise ValueError('File is too large or binary')
+    try:
+        return data.decode('utf-8')
+    except UnicodeDecodeError as exc:
+        raise ValueError('File must be UTF-8 text') from exc

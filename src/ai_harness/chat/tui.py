@@ -11,6 +11,8 @@ from prompt_toolkit.formatted_text import StyleAndTextTuples
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import HSplit, Layout, Window, ConditionalContainer
 from prompt_toolkit.layout.dimension import Dimension
+from prompt_toolkit.mouse_events import MouseEventType
+from prompt_toolkit.utils import get_cwidth
 from prompt_toolkit.layout.controls import FormattedTextControl
 from prompt_toolkit.styles import Style
 from prompt_toolkit.widgets import TextArea
@@ -33,7 +35,7 @@ class HarnessTUI:
             pass
         self.model: str | None = None
         self.effort: str | None = None
-        self.input_height = 3
+        self.input_height: int | None = None
         self.history: list[dict[str, str]] = []
         self.queue = RequestQueue()
         self.prepared: PreparedPlan | None = None
@@ -43,7 +45,7 @@ class HarnessTUI:
         self.status = 'starting'
         self.initialization_error: str | None = None
         self.log = TextArea(text='AI Harness · /help\n', read_only=True, scrollbar=True, focusable=True, wrap_lines=True, height=Dimension(min=3, weight=1))
-        self.entry = TextArea(prompt='cx> ', multiline=True, height=lambda: Dimension.exact(self.input_height), completer=WordCompleter(['/help', '/models', '/models refresh', '/project', '/project list', '/target', '/model', '/queue', '/edit', '/remove', '/history', '/last', '/plan', '/approval', '/resize', '/stop', '/clear', '/stats', '/exit'], sentence=True))
+        self.entry = TextArea(prompt='cx> ', multiline=True, height=lambda: Dimension.exact(self._entry_height()), completer=WordCompleter(['/help', '/models', '/models refresh', '/project', '/project list', '/target', '/model', '/queue', '/edit', '/remove', '/history', '/last', '/continue', '/load', '/plan', '/approval', '/resize', '/stop', '/clear', '/stats', '/exit'], sentence=True))
         self.plan = TextArea(read_only=True, height=7, scrollbar=True)
         self.menu = FormattedTextControl(self._menu)
         bindings = KeyBindings()
@@ -63,19 +65,31 @@ class HarnessTUI:
         def newline(event: Any) -> None:
             self.entry.buffer.insert_text('\n')
 
-        @bindings.add('up')
+        @bindings.add('up', filter=input_focus)
         def up(event: Any) -> None:
             if self.approval is not None or self.prepared is not None:
                 self.menu_index = (self.menu_index - 1) % len(self._choices())
             else:
                 self.entry.buffer.cursor_up()
 
-        @bindings.add('down')
+        @bindings.add('down', filter=input_focus)
         def down(event: Any) -> None:
             if self.approval is not None or self.prepared is not None:
                 self.menu_index = (self.menu_index + 1) % len(self._choices())
             else:
                 self.entry.buffer.cursor_down()
+
+        @bindings.add('pageup')
+        def page_up(event: Any) -> None:
+            event.app.layout.focus(self.log)
+            doc = self.log.buffer.document
+            self.log.buffer.cursor_position = doc.translate_row_col_to_index(max(0, doc.cursor_position_row - 12), 0)
+
+        @bindings.add('pagedown')
+        def page_down(event: Any) -> None:
+            event.app.layout.focus(self.log)
+            doc = self.log.buffer.document
+            self.log.buffer.cursor_position = doc.translate_row_col_to_index(min(doc.line_count - 1, doc.cursor_position_row + 12), 0)
 
         @bindings.add('f2')
         def focus_log(event: Any) -> None:
@@ -108,6 +122,17 @@ class HarnessTUI:
             Window(FormattedTextControl(lambda: [('class:header', ' Auto Routing  ·  /help  ·  F2 log  ·  F4 latest  ·  Ctrl+C stop ')]), height=1),
         ]), focused_element=self.entry), key_bindings=bindings, mouse_support=True, full_screen=True, style=Style.from_dict({'': 'bg:#10141c #ffffff', 'header': 'bg:#202936 #ffffff', 'text-area': 'bg:#1b2330 #ffffff', 'selected': 'bg:#16484c #22d3ee'}))
 
+    def _entry_height(self) -> int:
+        if self.input_height is not None:
+            return self.input_height
+        try:
+            size = self.application.output.get_size()
+            width = max(1, size.columns - 4)
+            lines = sum(max(1, (get_cwidth(line) + width - 1) // width) for line in self.entry.text.split('\n'))
+            return min(5, max(1, size.rows - 8), lines)
+        except (AttributeError, OSError):
+            return 1
+
     def _append(self, text: str) -> None:
         self.log.buffer.set_document(Document(self.log.text + text + '\n', cursor_position=len(self.log.text + text + '\n')), bypass_readonly=True)
         self.application.invalidate()
@@ -129,7 +154,11 @@ class HarnessTUI:
         title = ' Codex permission approval' if self.approval else ' 실행 계획을 승인하시겠습니까?'
         fragments: StyleAndTextTuples = [('', title + '\n')]
         for i, choice in enumerate(choices):
-            fragments.append(('class:selected' if i == self.menu_index else '', (' ❯ ' if i == self.menu_index else '   ') + choice + '\n'))
+            def select(event: Any, index: int = i) -> None:
+                if event.event_type == MouseEventType.MOUSE_UP:
+                    self.menu_index = index
+                    self.application.invalidate()
+            fragments.append(('class:selected' if i == self.menu_index else '', (' ❯ ' if i == self.menu_index else '   ') + choice + '\n', select))
         return fragments
 
     async def on_event(self, event: Event) -> None:
@@ -229,6 +258,30 @@ class HarnessTUI:
             rows = self.history if text == '/history' else self.history[-1:]
             self._append('\n'.join(f"{row['status']}: {row['prompt']}" for row in rows) or 'No session history')
             return
+        if text.startswith('/load '):
+            from ai_harness.config.loader import load_settings
+            from ai_harness.context.manager import load_request_file
+            from ai_harness.workspace.resolver import resolve_project
+            try:
+                project, _ = resolve_project(self.project)
+                content = load_request_file(project, text[len('/load '):].strip(), exclude=load_settings().context_exclude)
+                self.entry.buffer.text = content
+                self.entry.buffer.cursor_position = len(content)
+                self._append('File loaded into input for review')
+            except (OSError, ValueError) as exc:
+                self._append(f'Load failed: {exc}')
+            return
+        if text.startswith('/continue '):
+            if not self.history:
+                self._append('No previous result')
+            else:
+                previous = self.history[-1]
+                followup = text[len('/continue '):].strip()
+                if not followup:
+                    self._append('Provide a new request after /continue')
+                else:
+                    await self.submit(f"Previous result ({previous['status']}): {previous.get('output', '')[:4000]}\nNew request: {followup}")
+            return
         if text == '/plan':
             self._append(self.prepared.plan().model_dump_json(indent=2) if self.prepared else 'No plan awaiting approval')
             return
@@ -237,13 +290,18 @@ class HarnessTUI:
             return
         if text.startswith('/resize '):
             try:
-                height = int(text.split()[1])
+                value = text.split()[1]
+                if value == 'reset':
+                    self.input_height = None
+                    self._append('Input height: auto')
+                    return
+                height = int(value)
                 if not 1 <= height <= 20:
                     raise ValueError('Invalid height')
                 self.input_height = height
                 self._append(f'Input height: {height}')
             except (ValueError, IndexError):
-                self._append('Usage: /resize 1–20')
+                self._append('Usage: /resize 1–20 or /resize reset')
             return
         if text == '/stats' or text.startswith('/stats '):
             from ai_harness.config.loader import load_settings
@@ -386,16 +444,18 @@ class HarnessTUI:
             return
         self.busy = True
         status = 'failed'
+        result_output = ''
         try:
             await self.service.approve(prepared)
             result = await self.service.execute(prepared)
             status = result.status
+            result_output = '\n'.join(task.output for task in result.tasks if task.output)[:4000]
         except Exception as exc:
             self._append(f'Error: {exc}')
         finally:
             self.busy = False
             self.application.invalidate()
-        self.history.append({'prompt': prepared.request.prompt, 'status': status})
+        self.history.append({'prompt': prepared.request.prompt, 'status': status, 'output': result_output})
         if status != 'completed':
             if self.queue.items():
                 self._append('Queue paused after failed or cancelled run')

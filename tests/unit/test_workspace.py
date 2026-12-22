@@ -79,3 +79,16 @@ class WorkspaceTests(unittest.TestCase):
         (self.root / 'AGENTS.md').unlink()
         (self.root / 'AGENTS.md').symlink_to(self.root / '.env.secret')
         self.assertEqual(collect_context(load_project(self.root), 'auto').project_instructions, '')
+
+    def test_load_request_limits_path_and_sensitive_files(self):
+        from ai_harness.context.manager import load_request_file
+        (self.root / 'request.txt').write_text('do work')
+        (self.root / 'credentials.txt').write_text('secret')
+        project = load_project(self.root)
+        self.assertEqual(load_request_file(project, 'request.txt'), 'do work')
+        with self.assertRaises(ValueError):
+            load_request_file(project, '../outside')
+        with self.assertRaises(ValueError):
+            load_request_file(project, 'credentials.txt')
+        with self.assertRaises(ValueError):
+            load_request_file(project, 'request.txt', max_bytes=2)

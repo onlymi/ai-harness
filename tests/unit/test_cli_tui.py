@@ -120,3 +120,22 @@ def test_cli_default_target_tracks_current_directory(monkeypatch, tmp_path):
     result = CliRunner().invoke(module.app, ['plan', '--project', str(frontend), '--target', 'auto', 'hello'])
     assert result.exit_code == 0, result.output
     assert captured[-1].target == 'auto'
+
+
+def test_menu_mouse_selection_and_resize():
+    from prompt_toolkit.data_structures import Point
+    from prompt_toolkit.mouse_events import MouseButton, MouseEvent, MouseEventType
+    async def run():
+        ui = HarnessTUI()
+        ui.approval = {'method': 'item/commandExecution/requestApproval', 'params': {}}
+        from typing import Any, cast
+        fragment = cast(Any, ui._menu()[3])
+        handler = fragment[2]
+        event = MouseEvent(position=Point(x=0, y=0), event_type=MouseEventType.MOUSE_UP, button=MouseButton.LEFT, modifiers=frozenset())
+        handler(event)
+        assert ui._choices()[ui.menu_index] == 'decline'
+        await ui.submit('/resize 5')
+        assert ui._entry_height() == 5
+        await ui.submit('/resize reset')
+        assert ui.input_height is None
+    asyncio.run(run())
