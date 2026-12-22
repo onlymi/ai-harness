@@ -90,8 +90,8 @@ class CodexAppServer:
             self._active = False
             raise
         self.thread_id = opened['thread']['id']
-        effective_model = opened.get('model')
-        # thread defaults do not prove the override applied to the turn.
+        # Thread defaults do not establish the effective values of a turn override.
+        effective_model = None
         effective_effort = None
         output: list[str] = []
         usage: dict[str, Any] | None = None

@@ -359,3 +359,29 @@ def test_cancelling_during_planning_discards_returned_plan(tmp_path):
             await pending
         assert not worker.calls
     asyncio.run(run())
+
+
+def test_mock_server_crash_preserves_received_usage(tmp_path):
+    import sys
+    from ai_harness.tracking.run_tracker import RunTracker
+    from ai_harness.workers.codex_app_server import CodexAppServer
+    async def run():
+        (tmp_path / '.harness.toml').write_text('[project]\nname="X"\n[targets.shared]\npath="."\n')
+        system = tmp_path / 'prompt'
+        system.write_text('system')
+        script = Path(__file__).parents[1] / 'fixtures' / 'mock_crash_server.py'
+        worker = CodexAppServer((sys.executable, str(script)))
+        await worker.start()
+        try:
+            async def sink(event):
+                pass
+            service = ApplicationService(Planner(Provider(), system), worker, {'mock': {'medium'}}, sink, tracker=RunTracker(tmp_path / 'runs'))
+            prepared = await service.prepare(Request(tmp_path, 'request'))
+            await service.approve(prepared)
+            result = await asyncio.wait_for(service.execute(prepared), 3)
+            assert result.status == 'failed' and result.tasks[1].status == 'skipped'
+            path = tmp_path / 'runs' / prepared.project_id / prepared.run_id / 'usage.json'
+            assert json.loads(path.read_text())['tasks']['T1']['input_tokens'] == 8
+        finally:
+            await worker.close()
+    asyncio.run(run())

@@ -19,7 +19,7 @@ def test_mock_server_lifecycle_and_approval(tmp_path):
             result = await asyncio.wait_for(worker.run('request', tmp_path, 'mock-model', 'medium', emit), 3)
             assert result.status == 'completed' and result.output == 'hello'
             assert result.usage == {'inputTokens': 5, 'outputTokens': 2}
-            assert result.effective_model == 'mock-model' and result.effective_effort is None
+            assert result.effective_model is None and result.effective_effort is None
             assert [kind for kind, _ in events] == ['TaskOutput', 'ApprovalRequested', 'TokenUsageUpdated']
         finally:
             await worker.close()
