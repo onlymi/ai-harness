@@ -7,6 +7,7 @@ from pathlib import Path
 import typer
 from ai_harness.application.service import ApplicationService
 from ai_harness.config.loader import load_settings
+from ai_harness.config.resources import resource_root, is_checkout
 from ai_harness.execution.request_queue import Request
 from ai_harness.models.event import Event
 from ai_harness.planner.planner import Planner
@@ -17,8 +18,8 @@ from ai_harness.workers.codex_app_server import CodexAppServer
 from ai_harness.tracking.run_tracker import RunTracker
 
 app = typer.Typer(no_args_is_help=False)
-ROOT = Path(__file__).resolve().parents[3]
-MODEL_CACHE = ROOT / '.cache' / 'model-catalog.json'
+ROOT = resource_root()
+MODEL_CACHE = (ROOT / '.cache' if is_checkout(ROOT) else Path.home() / '.cache' / 'ai-harness') / 'model-catalog.json'
 
 
 def make_planner() -> Planner:

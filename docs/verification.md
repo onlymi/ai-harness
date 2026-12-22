@@ -15,7 +15,7 @@ pytest -q
 pyright
 ```
 
-현재 리소스 경로는 editable checkout을 기준으로 동작한다. 일반 wheel 설치는 아직 검증되지 않았다.
+Editable 설치는 checkout의 리소스를 사용한다. Wheel 설치는 해당 Python 환경의 `share/ai-harness` 리소스를 사용한다. 별도 임시 wheel 환경에서 리소스 조회를 확인했으며, 다른 Python 배포 환경에서도 동일하게 확인한다.
 
 ## 2. Ollama 연결과 모델 확인 (추론 없음)
 

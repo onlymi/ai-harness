@@ -4,7 +4,7 @@ AI Harness is a work-in-progress shared planning and execution harness for separ
 
 ## Installation and configuration
 
-Python 3.12 and an installed Codex CLI are required. Install from this checkout with `python -m pip install -e '.[dev]'`. Configuration is in `config/settings.toml`, model candidates are in `config/models.json`, and the planner prompt is in `prompts/planner.md`. Paths in the default settings are resolved relative to this checkout. Wheel installation and resource discovery outside an editable checkout have not been verified.
+Python 3.12 and an installed Codex CLI are required. Install from this checkout with `python -m pip install -e '.[dev]'`. Configuration is in `config/settings.toml`, model candidates are in `config/models.json`, and the planner prompt is in `prompts/planner.md`. Paths in the default settings are resolved relative to this checkout. Wheel resources are installed under the environment’s `share/ai-harness` directory; a separate temporary wheel environment was verified using locally available dependencies.
 
 All example model candidates are disabled and their IDs are unverified. Before enabling a model, confirm its actual ID and effort against the installed app-server's `model/list`. The harness intersects enabled configuration with the server's advertised combinations; it does not invent or automatically enable a model. Configure an installed local Ollama model in settings. No model inference is performed by the test suite.
 
@@ -41,6 +41,6 @@ Run records are written under the configured storage path, default `.runs/`. The
 
 ## Testing and limitations
 
-Run `pytest` and `pyright` in the project environment. The suite uses a mock planner and mock app-server process and makes no model inference calls. Actual Ollama inference, app-server execution, model/effort application and interactive approval have not been verified in this environment. TUI mouse selection, several requested commands, comprehensive cancellation handling, installed-wheel resources and complete statistics remain unfinished.
+Run `pytest` and `pyright` in the project environment. The suite uses a mock planner and mock app-server process and makes no model inference calls. Actual Ollama inference, app-server execution, model/effort application and interactive approval have not been verified in this environment. TUI mouse selection, several requested commands, comprehensive cancellation handling, complete statistics remain unfinished.
 
 See [architecture](docs/architecture.md), [reference analysis](docs/reference-analysis.md), [app-server investigation](docs/app-server.md), and the authoritative [implementation plan](docs/implementation-plan.md).

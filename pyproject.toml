@@ -27,3 +27,8 @@ venv = ".venv"
 
 [project.scripts]
 cx = "ai_harness.cli.app:app"
+
+[tool.setuptools.data-files]
+"share/ai-harness/config" = ["config/settings.toml", "config/models.json"]
+"share/ai-harness/prompts" = ["prompts/planner.md"]
+"share/ai-harness/schemas" = ["schemas/execution_plan.schema.json"]

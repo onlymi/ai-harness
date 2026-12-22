@@ -5,7 +5,7 @@
 | Phase / 요구사항 | 구현 상태 | 검증 상태 및 남은 작업 |
 | --- | --- | --- |
 | 1 초기 구성·참조 분석 | Implemented | Mock Verified: 참조 코드와 이미지 분석, 독립 저장소 및 src 구조. |
-| 2 프로젝트 탐색·target 경계 | Partially Implemented | Mock Verified: `.harness.toml`, 상위 탐색, 경로와 symlink 검사, 프로젝트 목록. TUI 프로젝트·target 선택과 현재 디렉터리 기본 target은 Mock 검증 완료. wheel 리소스 검증 필요. |
+| 2 프로젝트 탐색·target 경계 | Partially Implemented | Mock Verified: `.harness.toml`, 상위 탐색, 경로와 symlink 검사, 프로젝트 목록. TUI 프로젝트·target 선택과 현재 디렉터리 기본 target은 Mock 검증 완료. 임시 venv에 wheel을 설치하고 checkout 외부에서 리소스를 읽는 동작을 확인했다. |
 | 2 컨텍스트·격리 | Partially Implemented | Mock Verified: 범위별 AGENTS, 바이트 제한, 제외 규칙 및 task별 context. 비 Git 프로젝트의 `.gitignore`가 존재하면 안전하게 컨텍스트 읽기를 제한한다. 관련 정보 수집과 세부 ignore 동작 보완이 필요하다. |
 | 3 모델 레지스트리·데이터 모델 | Partially Implemented | Mock Verified: 설정, 서버 ID/effort 교집합, Pydantic 계획·결과·이벤트. 실제 서버 모델은 Blocked by Environment; 확인 전 후보 비활성 유지. |
 | 4 Ollama·Planner | Partially Implemented | Mock Verified: 단일 provider 호출, schema, JSON 오류, 원본 요청과 제약. 실제 qwen3:8b Structured Output·요청 유형별 품질은 미검증이며 실추론은 별도 승인 필요. |
@@ -14,14 +14,14 @@
 | 7 Service·승인·대기열 | Partially Implemented | Mock Verified: 승인 전 실행 차단, 계획 재검증, 단일 planner 호출, 선행 결과·실패 시 중단, 대기열 스냅샷. 실패 후 큐 일시정지 및 명시적 시작은 구현했다. 추가 취소·오류 시 기록 및 실제 서비스 통합 검증 필요. |
 | 8 CLI·TUI | Partially Implemented | Mock Verified: `cx`, `plan`, `run`, `models`, `config`, `stats`, 기본 TUI·승인 및 오프라인 `/help`·`/models`·`/project`·`/queue`. 실제 Mac CLI `--help`, `models`는 사용자 확인. 프로젝트·target·수동 모델 선택, 큐 편집, 내역 및 입력 높이 명령을 추가했다. 나머지 slash 명령, 마우스 승인·드래그 복사·구분선 조작 및 UI 실제 검증 미완료. |
 | 9 토큰·기록 | Partially Implemented | Mock Verified: 누적 이벤트 스냅샷, 작업 결과·프로젝트별 JSON/JSONL, 비밀 가능성이 있는 원문 생략. 계획 실패 기록은 Mock 검증 완료. 취소 및 모든 예외 경로 기록, 모델별 합계와 실제 토큰 의미 검증 필요. |
-| 10 통합·문서 | Partially Implemented | Mock Verified: Mock Provider→계획→승인→Mock Server→결과 기록. 실제 Ollama·App Server·권한·모델 적용·TUI 대화는 미검증. 전체 TUI 연동 E2E·wheel·verification 문서 필요. |
+| 10 통합·문서 | Partially Implemented | Mock Verified: Mock Provider→계획→승인→Mock Server→결과 기록. 실제 Ollama·App Server·권한·모델 적용·TUI 대화는 미검증. 전체 TUI 연동 E2E가 필요하다. wheel 리소스와 verification 문서는 준비되었다. |
 
 ## 최근 변경 및 검증
 
 - Context 설정의 제외 규칙을 계획과 task별 Context 수집에 연결하고 해당 target의 AGENTS 지시만 Worker에 전달한다. 변경: `application/service.py`, `cli/app.py`, `tests/integration/test_service.py`.
 - 기존 모델 조회는 `cx models --refresh`, TUI `/models refresh`에서 실제 서버의 ID·모델명·effort를 조회한다. 실행 후보는 활성 설정과 서버의 정확한 일치만 허용한다. 캐시는 조회용이며 실행 시 다시 확인한다.
 - 기존 실행 기록은 프롬프트·출력·명령·권한 상세 대신 제한된 메타데이터를 저장한다. 저장된 계획은 재실행용이 아니다.
-- 현재 Mock 테스트: pytest 36개 통과, Pyright 오류 0개. 사용자가 일반 Mac 터미널에서 `cx --help`, `cx models`를 확인했다. 실제 추론, App Server의 model/list 및 권한 처리는 확인하지 않았다.
+- 현재 Mock 테스트: pytest 37개 통과, Pyright 오류 0개. 사용자가 일반 Mac 터미널에서 `cx --help`, `cx models`를 확인했다. 실제 추론, App Server의 model/list 및 권한 처리는 확인하지 않았다.
 - 이 샌드박스에서 App Server는 Codex 상태 DB 접근 거부로 시작되지 않았다. 기존 샌드박스 외 실행 요청은 `sandbox_approval: false`에 의해 자동 거절되었다. 동일 권한 요청을 반복하지 않는다.
 
 - Worker thread 시작 중 취소 요청을 보존해 turn ID 확인 후 interrupt한다. 계획 실패는 사용자 원문 없이 상태·확인 가능한 사용량과 경과 시간으로 기록한다. 변경: `workers/codex_app_server.py`, `application/service.py`, 관련 Mock 테스트. 설정 기본 Ollama 모델은 요청된 `qwen3:8b`이며 설치와 추론은 미검증이다.
@@ -29,3 +29,4 @@
 - 비 Git 프로젝트에 적용 가능한 `.gitignore`가 있으면 임의로 무시하지 않고 컨텍스트 수집을 제한한다. 심볼릭 링크가 프로젝트 내부의 `.env` 등 제외 경로를 가리켜도 읽지 않는다. 변경: `context/manager.py`, `tests/unit/test_workspace.py`.
 - TUI에 `/project <path>`, `/project list`, `/target`, `/model`, `/edit`, `/history`, `/last`, `/plan`, `/approval`, `/resize`, `/queue start`를 연결했다. 큐 항목은 프로젝트 전환 후에도 등록 당시 설정을 보존하며 실패 후 자동으로 다음 요청을 시작하지 않는다. 관련 선택지와 큐 보존은 Mock 테스트로 검증했다.
 - 승인 및 실행 직전 `model/list`와 registry를 재조회한다. 승인 후 모델이 비활성화되면 Worker를 시작하지 않는 Mock 검증을 추가했다. 변경: `application/service.py`, `cli/app.py`, `tests/integration/test_service.py`.
+- Wheel에 공통 설정·프롬프트·schema를 포함하고 checkout 또는 설치 환경의 리소스를 찾도록 했다. 별도 임시 venv에서 wheel 설치 후 `/private/tmp`에서 `cx models`와 실제 로딩 경로를 확인했다(의존성은 기존 venv를 공유).
