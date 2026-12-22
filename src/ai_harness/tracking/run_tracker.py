@@ -66,3 +66,23 @@ class RunTracker:
                 except (OSError, ValueError, KeyError, TypeError):
                     continue
         return rows
+
+    def summary(self, group_by: str) -> list[dict[str, Any]]:
+        """Sum reported snapshots per group without combining token categories."""
+        if group_by not in ('project_id', 'run_id', 'model'):
+            raise ValueError('Unsupported grouping')
+        groups: dict[str, dict[str, Any]] = {}
+        fields = ('input_tokens', 'cached_input_tokens', 'output_tokens', 'reasoning_tokens')
+        for row in self.statistics():
+            key = row[group_by]
+            group = groups.setdefault(key, {group_by: key, 'tasks': 0, 'totals': {f: None for f in fields}, 'unknown': {f: 0 for f in fields}})
+            group['tasks'] += 1
+            usage = row.get('usage') or {}
+            for field in fields:
+                value = usage.get(field)
+                if type(value) is int and value >= 0:
+                    previous = group['totals'][field]
+                    group['totals'][field] = value if previous is None else previous + value
+                else:
+                    group['unknown'][field] += 1
+        return list(groups.values())

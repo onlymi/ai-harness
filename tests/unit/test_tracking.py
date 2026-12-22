@@ -30,3 +30,14 @@ def test_statistics_by_project_run_and_model(tmp_path):
     tracker.write(project, run, 'result.json', {'tasks': [{'task_id': 'T1', 'requested_model': 'mock', 'status': 'failed'}]})
     tracker.write(project, run, 'usage.json', {'tasks': {'T1': {'input_tokens': 12, 'output_tokens': None}}})
     assert tracker.statistics() == [{'project_id': project, 'run_id': run, 'task_id': 'T1', 'model': 'mock', 'status': 'failed', 'usage': {'input_tokens': 12, 'output_tokens': None}}]
+
+
+def test_model_summary_keeps_unknowns_and_categories_separate(tmp_path):
+    tracker = RunTracker(tmp_path)
+    project, run = 'a' * 16, 'b' * 32
+    tracker.write(project, run, 'result.json', {'tasks': [{'task_id': 'T1', 'requested_model': 'mock', 'status': 'completed'}, {'task_id': 'T2', 'requested_model': 'mock', 'status': 'failed'}]})
+    tracker.write(project, run, 'usage.json', {'tasks': {'T1': {'input_tokens': 10, 'cached_input_tokens': 4, 'output_tokens': 5, 'reasoning_tokens': 2}, 'T2': None}})
+    summary = tracker.summary('model')[0]
+    assert summary['totals']['input_tokens'] == 10 and summary['totals']['cached_input_tokens'] == 4
+    assert summary['totals']['output_tokens'] == 5 and summary['totals']['reasoning_tokens'] == 2
+    assert summary['unknown']['input_tokens'] == 1

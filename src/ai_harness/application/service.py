@@ -151,7 +151,10 @@ class ApplicationService:
                 async def emit(kind: str, payload: dict[str, Any]) -> None:
                     if kind == 'TokenUsageUpdated' and isinstance(payload.get('usage'), dict):
                         self.tokens.update(task_id, payload['usage'])
+                        if self.tracker:
+                            self.tracker.write(prepared.project_id, prepared.run_id, 'usage.json', {'planning': prepared.planning_usage, 'tasks': self.tokens.snapshot()})
                     await self._emit(kind, prepared, task_id, **payload)
+                task_started_at = time.monotonic()
                 try:
                     result = await self.worker.run(prompt, cwd, task.model, task.effort, emit)
                 except Exception as exc:
@@ -162,7 +165,7 @@ class ApplicationService:
                 task_status = result.status if result else 'failed'
                 if task_status not in ('completed', 'failed', 'cancelled'):
                     task_status = 'failed'
-                row = TaskResult(task_id=task_id, status=task_status, output=result.output if result else '', error=error, requested_model=task.model, requested_effort=task.effort, effective_model=result.effective_model if result else None, effective_effort=result.effective_effort if result else None)
+                row = TaskResult(task_id=task_id, status=task_status, target=task.target, duration_seconds=time.monotonic() - task_started_at, output=result.output if result else '', error=error, requested_model=task.model, requested_effort=task.effort, effective_model=result.effective_model if result else None, effective_effort=result.effective_effort if result else None)
                 results.append(row)
                 outputs[task_id] = row.output
                 await self._emit({'completed': 'TaskCompleted', 'failed': 'TaskFailed', 'cancelled': 'TaskCancelled'}[task_status], prepared, task_id, result=row.model_dump(), usage=result.usage if result else None)
@@ -172,13 +175,23 @@ class ApplicationService:
             for task_id in order:
                 if task_id not in {row.task_id for row in results}:
                     task = tasks[task_id]
-                    results.append(TaskResult(task_id=task_id, status='skipped', requested_model=task.model, requested_effort=task.effort))
+                    results.append(TaskResult(task_id=task_id, status='skipped', target=task.target, requested_model=task.model, requested_effort=task.effort))
             run = RunResult(project_id=prepared.project_id, run_id=prepared.run_id, plan_id=prepared.plan_id, status=status, tasks=results)
             if self.tracker:
                 self.tracker.write(prepared.project_id, prepared.run_id, 'result.json', {'status': status, 'tasks': [row.model_dump(exclude={'output', 'error'}) for row in results]})
                 self.tracker.write(prepared.project_id, prepared.run_id, 'usage.json', {'planning': prepared.planning_usage, 'tasks': self.tokens.snapshot()})
             await self._emit({'completed': 'RunCompleted', 'failed': 'RunFailed', 'cancelled': 'RunCancelled'}[status], prepared, result=run.model_dump())
             return run
+        except BaseException as exc:
+            if self.tracker:
+                for remaining_id in order:
+                    if remaining_id not in {row.task_id for row in results}:
+                        remaining = tasks[remaining_id]
+                        results.append(TaskResult(task_id=remaining_id, status='skipped', target=remaining.target, requested_model=remaining.model, requested_effort=remaining.effort))
+                failure_status = 'cancelled' if isinstance(exc, asyncio.CancelledError) else 'failed'
+                self.tracker.write(prepared.project_id, prepared.run_id, 'result.json', {'status': failure_status, 'tasks': [row.model_dump(exclude={'output', 'error'}) for row in results]})
+                self.tracker.write(prepared.project_id, prepared.run_id, 'usage.json', {'planning': prepared.planning_usage, 'tasks': self.tokens.snapshot()})
+            raise
         finally:
             self._running = False
 

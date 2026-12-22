@@ -245,10 +245,15 @@ class HarnessTUI:
             except (ValueError, IndexError):
                 self._append('Usage: /resize 1–20')
             return
-        if text == '/stats':
+        if text == '/stats' or text.startswith('/stats '):
             from ai_harness.config.loader import load_settings
             from ai_harness.tracking.run_tracker import RunTracker
-            self._append(str(RunTracker(load_settings().storage_path).statistics()))
+            tracker = RunTracker(load_settings().storage_path)
+            group = text[len('/stats'):].strip()
+            try:
+                self._append(str(tracker.summary(group) if group else tracker.statistics()))
+            except ValueError as exc:
+                self._append(f'Stats error: {exc}; use model, project_id, or run_id')
             return
         if text == '/queue start':
             if self.busy or self.prepared or self.approval:

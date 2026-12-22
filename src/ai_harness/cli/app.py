@@ -135,9 +135,14 @@ def show_config() -> None:
 
 
 @app.command()
-def stats() -> None:
-    """Display recorded per-project, per-run and per-model task usage."""
-    typer.echo(json.dumps(RunTracker(load_settings().storage_path).statistics(), ensure_ascii=False, indent=2))
+def stats(group_by: str | None = typer.Option(None, '--group-by', help='Group by project_id, run_id, or model.')) -> None:
+    """Display recorded task usage or grouped confirmed token totals."""
+    tracker = RunTracker(load_settings().storage_path)
+    try:
+        rows = tracker.summary(group_by) if group_by else tracker.statistics()
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(json.dumps(rows, ensure_ascii=False, indent=2))
 
 
 @app.callback(invoke_without_command=True)

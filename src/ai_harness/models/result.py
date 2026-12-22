@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field
 class TaskResult(BaseModel):
     task_id: str
     status: Literal['pending', 'running', 'completed', 'failed', 'cancelled', 'skipped']
+    target: str | None = None
+    duration_seconds: float | None = None
     output: str = ''
     error: str | None = None
     requested_model: str

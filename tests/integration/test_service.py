@@ -275,3 +275,37 @@ def test_end_to_end_mock_through_tui(tmp_path):
         finally:
             await worker.close()
     asyncio.run(run())
+
+
+def test_context_failure_during_execution_persists_previous_usage(monkeypatch, tmp_path):
+    from ai_harness.tracking.run_tracker import RunTracker
+    import importlib
+    service_module = importlib.import_module('ai_harness.application.service')
+    async def run():
+        (tmp_path / '.harness.toml').write_text('[project]\nname="X"\n[targets.shared]\npath="."\n')
+        system = tmp_path / 'prompt'
+        system.write_text('system')
+        class EmittingWorker(Worker):
+            async def run(self, prompt, cwd, model, effort, emit):
+                await emit('TokenUsageUpdated', {'usage': {'inputTokens': 7}})
+                return WorkerResult('completed', 'done')
+        original = service_module.collect_context
+        count = 0
+        def context(*args, **kwargs):
+            nonlocal count
+            count += 1
+            if count == 3:
+                raise OSError('context unavailable')
+            return original(*args, **kwargs)
+        monkeypatch.setattr(service_module, 'collect_context', context)
+        async def sink(event):
+            pass
+        service = ApplicationService(Planner(Provider(), system), EmittingWorker(), {'mock': {'medium'}}, sink, tracker=RunTracker(tmp_path / 'runs'))
+        prepared = await service.prepare(Request(tmp_path, 'request'))
+        await service.approve(prepared)
+        with pytest.raises(OSError, match='context unavailable'):
+            await service.execute(prepared)
+        directory = tmp_path / 'runs' / prepared.project_id / prepared.run_id
+        assert json.loads((directory / 'result.json').read_text())['status'] == 'failed'
+        assert json.loads((directory / 'usage.json').read_text())['tasks']['T1']['input_tokens'] == 7
+    asyncio.run(run())
