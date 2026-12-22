@@ -39,7 +39,7 @@ class PreparedPlan:
 
 
 class ApplicationService:
-    def __init__(self, planner: Planner, worker: Worker, models: dict[str, set[str]], sink: EventSink, *, max_tasks: int = 8, context_budget: int = 32768, context_exclude: tuple[str, ...] = (), tools: frozenset[str] = frozenset(), tracker: RunTracker | None = None) -> None:
+    def __init__(self, planner: Planner, worker: Worker, models: dict[str, set[str]], sink: EventSink, *, max_tasks: int = 8, context_budget: int = 32768, context_exclude: tuple[str, ...] = (), tools: frozenset[str] = frozenset(), tracker: RunTracker | None = None, refresh_models: Callable[[], Awaitable[dict[str, set[str]]]] | None = None) -> None:
         self.planner, self.worker, self.models, self.sink = planner, worker, models, sink
         self.max_tasks, self.context_budget, self.tools = max_tasks, context_budget, tools
         self.context_exclude = context_exclude
@@ -48,6 +48,7 @@ class ApplicationService:
         self._cancelled = False
         self._running = False
         self.tracker = tracker
+        self.refresh_models = refresh_models
         self.tokens = TokenTracker()
 
     async def _emit(self, kind: Any, prepared: PreparedPlan, task_id: str | None = None, **payload: Any) -> None:
@@ -108,6 +109,8 @@ class ApplicationService:
     async def approve(self, prepared: PreparedPlan) -> None:
         if self._prepared.get(prepared.plan_id) is not prepared:
             raise ValueError('Unknown or already executed plan')
+        if self.refresh_models is not None:
+            self.models = await self.refresh_models()
         self._validate(prepared, prepared.plan())
         self._approved.add(prepared.plan_id)
         await self._emit('PlanApproved', prepared)
@@ -118,6 +121,8 @@ class ApplicationService:
         if self._prepared.get(prepared.plan_id) is not prepared or prepared.plan_id not in self._approved:
             raise PermissionError('Explicit plan approval required')
         plan = prepared.plan()
+        if self.refresh_models is not None:
+            self.models = await self.refresh_models()
         order = self._validate(prepared, plan)
         self._approved.remove(prepared.plan_id)
         del self._prepared[prepared.plan_id]

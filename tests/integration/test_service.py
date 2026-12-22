@@ -197,3 +197,24 @@ def test_planning_failure_saves_safe_record(tmp_path):
         assert usage['planning']['input_tokens'] is None
         assert 'secret content' not in ''.join(p.read_text() for p in records[0].parent.iterdir())
     asyncio.run(run())
+
+
+def test_model_revoked_after_approval_blocks_worker(tmp_path):
+    async def run():
+        (tmp_path / '.harness.toml').write_text('[project]\nname="X"\n[targets.shared]\npath="."\n')
+        system = tmp_path / 'prompt'
+        system.write_text('system')
+        provider, worker = Provider(), Worker()
+        async def sink(event):
+            pass
+        current = {'mock': {'medium'}}
+        async def refresh():
+            return dict(current)
+        service = ApplicationService(Planner(provider, system), worker, dict(current), sink, refresh_models=refresh)
+        prepared = await service.prepare(Request(tmp_path, 'request'))
+        await service.approve(prepared)
+        current.clear()
+        with pytest.raises(ValueError, match='model or effort'):
+            await service.execute(prepared)
+        assert not worker.calls and provider.calls == 1
+    asyncio.run(run())
