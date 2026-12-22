@@ -1,0 +1,35 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Build
+build/
+dist/
+*.egg-info/
+
+# Test and type checking
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Harness runtime data
+.runs/
+.cache/
+logs/
+
+# Reference materials
+reference/
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
