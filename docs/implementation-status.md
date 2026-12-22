@@ -92,3 +92,4 @@
 - 변경: `tests/integration/test_service.py`, `README.md`, `docs/app-server.md`.
 - 검증: pytest 24개 통과, Pyright 오류 0개. Mock 결과이며 실제 모델 실행의 증거가 아니다.
 - 남은 작업: Phase 2~9에 기록한 미완료 사항, 실제 UI 동작·권한·취소·외부 연결 검증, 배포 리소스 경로 검증. 실제 모델 추론을 실행하지 않았다.
+- 추가 확인: 로컬에 이미 있는 setuptools를 이용해 editable 설치를 실행했고 `.venv/bin/cx --help`와 `cx models`가 동작한다. 일반 wheel 설치 및 checkout 외부 리소스 경로는 미검증이다.
