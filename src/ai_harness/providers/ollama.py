@@ -34,3 +34,13 @@ def generate(base_url: str, model: str, system: str, user: str, schema: dict[str
         return content, {'duration_seconds': time.monotonic() - started, 'input_tokens': data.get('prompt_eval_count'), 'output_tokens': data.get('eval_count')}
     except (URLError, OSError, ValueError, KeyError, TypeError) as exc:
         raise PlannerError(f'Ollama request failed: {type(exc).__name__}') from exc
+
+
+class OllamaProvider:
+    def __init__(self, base_url: str, model: str, **options: Any) -> None:
+        self.base_url = base_url
+        self.model = model
+        self.options = options
+
+    def generate(self, system: str, user: str, schema: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+        return generate(self.base_url, self.model, system, user, schema, **self.options)

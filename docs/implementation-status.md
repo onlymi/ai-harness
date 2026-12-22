@@ -34,3 +34,10 @@
 - 검증: 모의 서버 모델 목록과 설정의 교집합, 비활성 모델, 중복 ID 테스트. 전체 pytest 10개 통과.
 - 실제 확인: Codex 0.179.0은 이 샌드박스에서 `Operation not permitted`로 app-server 시작 실패. 후보 ID와 effort는 확인되지 않았으며 모두 기본 비활성화되어 있다. 실제 사용 가능한 목록은 아직 확인하지 못했다.
 - 남은 작업: app-server의 실제 `model/list` 응답 연결, 전체 필드 및 시스템 통합 검증.
+
+## Phase 4 — Backbone 및 Unified Planner
+
+- 상태: 핵심 구성 진행 중. Provider 인터페이스, Ollama 어댑터, 구조화된 요청과 단일 호출 Planner, Pydantic JSON 파싱을 추가했다.
+- 파일: `src/ai_harness/providers/`, `src/ai_harness/planner/`, `prompts/planner.md`, `tests/unit/test_planner.py`.
+- 검증: Mock Provider의 호출 횟수, JSON Schema 전달, 잘못된 JSON, 원본 요청과 제약 보존. 전체 pytest 12개 통과, Pyright 오류 0개.
+- 실제 Ollama 연결과 Qwen 추론은 미검증이며 추론은 수행하지 않았다. Model Registry 지침, 전체 시스템 실행 경로 및 clarification UI 통합은 남아 있다.
