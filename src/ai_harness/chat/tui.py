@@ -291,7 +291,7 @@ class HarnessTUI:
             self.log.buffer.set_document(Document(''), bypass_readonly=True)
             return
         if text == '/help':
-            self._append('/help /models [refresh] /project [list|path] /target [name|auto] /model [auto|id effort] /queue /edit N text /remove N /history /last /plan /approval /resize N /stop /clear /stats /exit · Alt+Enter newline')
+            self._append('/help /models [refresh] /project [list|path] /target [name|auto] /model [auto|id effort] /queue /edit N text /remove N /history /last /continue <요청> /load <경로> /plan /approval /resize N /stop /clear /stats /exit · Alt+Enter newline')
             return
         if text in ('/models', '/models refresh', '/models --refresh'):
             await self.show_models(refresh=text != '/models')
@@ -426,7 +426,7 @@ class HarnessTUI:
             tracker = RunTracker(load_settings().storage_path)
             group = text[len('/stats'):].strip()
             try:
-                self._append(str(tracker.summary(group) if group else tracker.statistics()))
+                self._append(str(tracker.summary(group) if group else {'tasks': tracker.statistics(), 'planning': tracker.planning_statistics()}))
             except ValueError as exc:
                 self._append(f'Stats error: {exc}; use model, project_id, or run_id')
             return

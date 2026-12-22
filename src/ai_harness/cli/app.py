@@ -143,7 +143,7 @@ def stats(group_by: str | None = typer.Option(None, '--group-by', help='Group by
     """Display recorded task usage or grouped confirmed token totals."""
     tracker = RunTracker(load_settings().storage_path)
     try:
-        rows = tracker.summary(group_by) if group_by else tracker.statistics()
+        rows = tracker.summary(group_by) if group_by else {'tasks': tracker.statistics(), 'planning': tracker.planning_statistics()}
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
     typer.echo(json.dumps(rows, ensure_ascii=False, indent=2))

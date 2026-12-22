@@ -41,3 +41,14 @@ def test_model_summary_keeps_unknowns_and_categories_separate(tmp_path):
     assert summary['totals']['input_tokens'] == 10 and summary['totals']['cached_input_tokens'] == 4
     assert summary['totals']['output_tokens'] == 5 and summary['totals']['reasoning_tokens'] == 2
     assert summary['unknown']['input_tokens'] == 1
+
+
+def test_planning_usage_includes_failed_and_unexecuted_runs(tmp_path):
+    tracker = RunTracker(tmp_path)
+    project, first, second = 'a' * 16, 'b' * 32, 'c' * 32
+    tracker.write(project, first, 'result.json', {'status': 'planning_failed', 'tasks': []})
+    tracker.write(project, first, 'usage.json', {'planning': {'input_tokens': None}, 'tasks': {}})
+    tracker.write(project, second, 'usage.json', {'planning': {'input_tokens': 9}, 'tasks': {}})
+    rows = {row['run_id']: row for row in tracker.planning_statistics()}
+    assert rows[first]['status'] == 'planning_failed' and rows[first]['planning']['input_tokens'] is None
+    assert rows[second]['status'] == 'planned' and rows[second]['planning']['input_tokens'] == 9

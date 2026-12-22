@@ -86,3 +86,26 @@ class RunTracker:
                 else:
                     group['unknown'][field] += 1
         return list(groups.values())
+
+    def planning_statistics(self) -> list[dict[str, Any]]:
+        """List planning snapshots, including failed and not-yet-executed plans."""
+        rows: list[dict[str, Any]] = []
+        if not self.root.is_dir():
+            return rows
+        for project in self.root.iterdir():
+            if project.is_symlink() or not project.is_dir() or not re.fullmatch(r'[0-9a-f]{16}', project.name):
+                continue
+            for run in project.iterdir():
+                if run.is_symlink() or not run.is_dir() or not re.fullmatch(r'[0-9a-f]{32}', run.name):
+                    continue
+                usage_path = run / 'usage.json'
+                result_path = run / 'result.json'
+                if usage_path.is_symlink() or result_path.is_symlink():
+                    continue
+                try:
+                    usage = json.loads(usage_path.read_text())
+                    result = json.loads(result_path.read_text()) if result_path.is_file() else {}
+                    rows.append({'project_id': project.name, 'run_id': run.name, 'status': result.get('status', 'planned'), 'planning': usage.get('planning')})
+                except (OSError, ValueError, TypeError):
+                    continue
+        return rows
