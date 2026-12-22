@@ -77,3 +77,11 @@
 - Mock 검증: CLI 도움말 및 비활성 모델 표시, 승인 이벤트의 TUI 메뉴 표시. 전체 pytest 19개 통과, Pyright 오류 0개.
 - 남은 작업: 전체 slash 명령, TUI 마우스 승인 선택·드래그 복사·크기 조절·로그 탐색, 큐 편집 및 실패 후 정책, 통계, 다양한 터미널에서의 실제 화면과 키 조작 검증. Mock 모드 UI 제공도 아직 없다. 실제 서버 연결이 실패하는 환경에서는 초기화 오류를 표시한다.
 - 실제 검증: App Server는 `.codex` 데이터베이스 접근 거부로 실행 실패. 샌드박스 외부 실행 요청은 `sandbox_approval: false` 정책에 의해 자동 거절되었다. 실제 모델이나 승인 흐름은 미검증.
+
+## Phase 9 — Token Tracking 및 실행 기록
+
+- 상태: 기본 기록 및 조회 구현, 통합 검증은 진행 중. 누적 토큰을 task별 최신 스냅샷으로 보관하고, 확인되지 않은 필드는 null이다. 프로젝트/Run/task/요청 모델별 기록 조회를 CLI `stats`와 TUI `/stats`에 연결했다.
+- 변경: `tracking/`, `application/service.py`, `cli/app.py`, `chat/tui.py`, `tests/unit/test_tracking.py`, `tests/integration/test_service.py`.
+- 검증: 중복 집계 방지, 실패 시 후속 task 중단·skipped 상태·실행 파일 생성, 원문 미저장, 프로젝트와 Run 식별. Mock pytest 23개 통과, Pyright 오류 0개.
+- 기록 보안: 프롬프트, 출력, 명령어, 상세 승인 payload는 기록하지 않고 `plan.json`, `result.json`에는 제한된 메타데이터만 저장한다. 따라서 저장된 파일은 계획 재실행 용도가 아니다.
+- 남은 작업: 실제 Codex 토큰 포함 관계 검증, 취소·예외 경로에서 기록 보장, 모델별 합산 및 필터, Planning 실패 기록과 완료 전 프로세스 종료 검증.

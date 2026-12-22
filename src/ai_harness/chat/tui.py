@@ -30,7 +30,7 @@ class HarnessTUI:
         self.busy = False
         self.status = 'starting'
         self.log = TextArea(read_only=True, scrollbar=True, focusable=True, wrap_lines=True)
-        self.entry = TextArea(prompt='cx> ', multiline=True, height=3, completer=WordCompleter(['/help', '/queue', '/remove', '/stop', '/clear', '/exit'], sentence=True))
+        self.entry = TextArea(prompt='cx> ', multiline=True, height=3, completer=WordCompleter(['/help', '/queue', '/remove', '/stop', '/clear', '/stats', '/exit'], sentence=True))
         self.plan = TextArea(read_only=True, height=7, scrollbar=True)
         self.menu = FormattedTextControl(self._menu)
         bindings = KeyBindings()
@@ -136,6 +136,11 @@ class HarnessTUI:
             return
         if text == '/help':
             self._append('/help /queue /remove N /stop /clear /exit · Alt+Enter newline')
+            return
+        if text == '/stats':
+            from ai_harness.config.loader import load_settings
+            from ai_harness.tracking.run_tracker import RunTracker
+            self._append(str(RunTracker(load_settings().storage_path).statistics()))
             return
         if text == '/queue':
             self._append('\n'.join(f'{i+1}: {r.prompt}' for i, r in enumerate(self.queue.items())) or 'Queue empty')

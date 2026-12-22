@@ -64,3 +64,26 @@ def test_queue_preserves_request_settings(tmp_path):
     q.add(req)
     q.edit(0, 'new')
     assert q.pop() == Request(tmp_path, 'new', target='frontend', model='m', effort='high')
+
+
+def test_failed_run_records_and_stops(tmp_path):
+    from ai_harness.tracking.run_tracker import RunTracker
+    async def run():
+        (tmp_path / '.harness.toml').write_text('[project]\nname="X"\n[targets.shared]\npath="."\n')
+        system = tmp_path / 'prompt'
+        system.write_text('system')
+        provider, worker = Provider(), Worker(fail=True)
+        async def sink(event):
+            pass
+        store = RunTracker(tmp_path / 'runs')
+        service = ApplicationService(Planner(provider, system), worker, {'mock': {'medium'}}, sink, tracker=store)
+        prepared = await service.prepare(Request(tmp_path, 'secret request'))
+        await service.approve(prepared)
+        result = await service.execute(prepared)
+        assert result.status == 'failed' and len(worker.calls) == 1
+        assert [t.status for t in result.tasks] == ['failed', 'skipped']
+        path = tmp_path / 'runs' / prepared.project_id / prepared.run_id
+        assert {'plan.json', 'result.json', 'usage.json', 'events.jsonl'} == {p.name for p in path.iterdir()}
+        assert 'secret request' not in ''.join(p.read_text() for p in path.iterdir())
+        assert store.statistics()[0]['status'] == 'failed'
+    asyncio.run(run())

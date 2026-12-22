@@ -16,6 +16,8 @@ from ai_harness.validation.plan_validator import validate_plan
 from ai_harness.workspace.project_config import load_project
 from ai_harness.workspace.resolver import resolve_project
 from ai_harness.workers.base import Worker
+from ai_harness.tracking.run_tracker import RunTracker
+from ai_harness.tracking.token_tracker import TokenTracker
 
 EventSink = Callable[[Event], Awaitable[None]]
 
@@ -35,16 +37,21 @@ class PreparedPlan:
 
 
 class ApplicationService:
-    def __init__(self, planner: Planner, worker: Worker, models: dict[str, set[str]], sink: EventSink, *, max_tasks: int = 8, context_budget: int = 32768, tools: frozenset[str] = frozenset()) -> None:
+    def __init__(self, planner: Planner, worker: Worker, models: dict[str, set[str]], sink: EventSink, *, max_tasks: int = 8, context_budget: int = 32768, tools: frozenset[str] = frozenset(), tracker: RunTracker | None = None) -> None:
         self.planner, self.worker, self.models, self.sink = planner, worker, models, sink
         self.max_tasks, self.context_budget, self.tools = max_tasks, context_budget, tools
         self._approved: set[str] = set()
         self._prepared: dict[str, PreparedPlan] = {}
         self._cancelled = False
         self._running = False
+        self.tracker = tracker
+        self.tokens = TokenTracker()
 
     async def _emit(self, kind: Any, prepared: PreparedPlan, task_id: str | None = None, **payload: Any) -> None:
-        await self.sink(Event(type=kind, project_id=prepared.project_id, run_id=prepared.run_id, plan_id=prepared.plan_id, task_id=task_id, payload=payload))
+        event = Event(type=kind, project_id=prepared.project_id, run_id=prepared.run_id, plan_id=prepared.plan_id, task_id=task_id, payload=payload)
+        if self.tracker:
+            self.tracker.event(event)
+        await self.sink(event)
 
     async def prepare(self, request: Request) -> PreparedPlan:
         project, _ = resolve_project(request.project)
@@ -61,12 +68,16 @@ class ApplicationService:
         except Exception as exc:
             await self._emit('PlanningFailed', shell, error=str(exc))
             raise
+        usage = {key: value for key, value in usage.items() if key in ('input_tokens', 'output_tokens', 'duration_seconds') and (value is None or type(value) in (int, float))}
         prepared = PreparedPlan(request, project.root, project_id, plan_id, run_id, plan.model_dump_json(), usage)
         try:
             self._validate(prepared, plan)
         except Exception as exc:
             await self._emit('PlanValidationFailed', prepared, error=str(exc))
             raise
+        if self.tracker:
+            self.tracker.write(project_id, run_id, 'plan.json', {'plan_id': plan_id, 'status': plan.status, 'tasks': [{'task_id': t.task_id, 'target': t.target, 'model': t.model, 'effort': t.effort, 'dependencies': t.dependencies} for t in plan.tasks]})
+            self.tracker.write(project_id, run_id, 'usage.json', {'planning': usage, 'tasks': {}})
         await self._emit('PlanningCompleted', prepared, usage=usage)
         if plan.status == 'clarification_required':
             await self._emit('ClarificationRequired', prepared, questions=plan.clarification_questions)
@@ -96,6 +107,7 @@ class ApplicationService:
         self._approved.remove(prepared.plan_id)
         del self._prepared[prepared.plan_id]
         self._running, self._cancelled = True, False
+        self.tokens = TokenTracker()
         results: list[TaskResult] = []
         outputs: dict[str, str] = {}
         status = 'completed'
@@ -115,6 +127,8 @@ class ApplicationService:
                     prompt += f'\n\nPrior dependency results:\n{dependencies}'
                 await self._emit('TaskStarted', prepared, task_id, target=task.target, model=task.model, effort=task.effort)
                 async def emit(kind: str, payload: dict[str, Any]) -> None:
+                    if kind == 'TokenUsageUpdated' and isinstance(payload.get('usage'), dict):
+                        self.tokens.update(task_id, payload['usage'])
                     await self._emit(kind, prepared, task_id, **payload)
                 try:
                     result = await self.worker.run(prompt, cwd, task.model, task.effort, emit)
@@ -138,6 +152,9 @@ class ApplicationService:
                     task = tasks[task_id]
                     results.append(TaskResult(task_id=task_id, status='skipped', requested_model=task.model, requested_effort=task.effort))
             run = RunResult(project_id=prepared.project_id, run_id=prepared.run_id, plan_id=prepared.plan_id, status=status, tasks=results)
+            if self.tracker:
+                self.tracker.write(prepared.project_id, prepared.run_id, 'result.json', {'status': status, 'tasks': [row.model_dump(exclude={'output', 'error'}) for row in results]})
+                self.tracker.write(prepared.project_id, prepared.run_id, 'usage.json', {'planning': prepared.planning_usage, 'tasks': self.tokens.snapshot()})
             await self._emit({'completed': 'RunCompleted', 'failed': 'RunFailed', 'cancelled': 'RunCancelled'}[status], prepared, result=run.model_dump())
             return run
         finally:

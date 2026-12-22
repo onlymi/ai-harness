@@ -1,0 +1,68 @@
+"""Persist structured run records with restrictive permissions and limited event payloads."""
+from __future__ import annotations
+import json
+import os
+from pathlib import Path
+import re
+from typing import Any
+from ai_harness.models.event import Event
+
+
+class RunTracker:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    def directory(self, project_id: str, run_id: str) -> Path:
+        if not re.fullmatch(r'[0-9a-f]{16}', project_id) or not re.fullmatch(r'[0-9a-f]{32}', run_id):
+            raise ValueError('Invalid run identifier')
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        root = self.root.resolve(strict=True)
+        project = root / project_id
+        if project.is_symlink():
+            raise ValueError('Symlinked project storage')
+        project.mkdir(exist_ok=True, mode=0o700)
+        path = project / run_id
+        if path.is_symlink():
+            raise ValueError('Symlinked run storage')
+        path.mkdir(exist_ok=True, mode=0o700)
+        return path
+
+    def write(self, project_id: str, run_id: str, name: str, payload: Any) -> None:
+        if name not in ('plan.json', 'result.json', 'usage.json'):
+            raise ValueError('Unknown record type')
+        path = self.directory(project_id, run_id) / name
+        # Plan prompts, agent output and commands can contain secrets. Store metadata only.
+        data = json.dumps(payload, ensure_ascii=False, indent=2)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+            stream.write(data + '\n')
+
+    def event(self, event: Event) -> None:
+        path = self.directory(event.project_id, event.run_id) / 'events.jsonl'
+        # Raw payloads may contain credentials, command lines, or user text.
+        data = event.model_dump(mode='json', exclude={'payload'})
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+        with os.fdopen(fd, 'a', encoding='utf-8') as stream:
+            stream.write(json.dumps(data, ensure_ascii=False) + '\n')
+
+    def statistics(self) -> list[dict[str, Any]]:
+        """Return per-task records; leave unknown token values as null."""
+        rows: list[dict[str, Any]] = []
+        if not self.root.is_dir():
+            return rows
+        for project in self.root.iterdir():
+            if project.is_symlink() or not project.is_dir() or not re.fullmatch(r'[0-9a-f]{16}', project.name):
+                continue
+            for run in project.iterdir():
+                if run.is_symlink() or not run.is_dir() or not re.fullmatch(r'[0-9a-f]{32}', run.name):
+                    continue
+                try:
+                    if (run / 'usage.json').is_symlink() or (run / 'result.json').is_symlink():
+                        continue
+                    usage = json.loads((run / 'usage.json').read_text())
+                    result = json.loads((run / 'result.json').read_text())
+                    for task in result['tasks']:
+                        rows.append({'project_id': project.name, 'run_id': run.name, 'task_id': task['task_id'], 'model': task['requested_model'], 'status': task['status'], 'usage': usage['tasks'].get(task['task_id'])})
+                except (OSError, ValueError, KeyError, TypeError):
+                    continue
+        return rows

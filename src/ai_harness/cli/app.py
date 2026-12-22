@@ -13,6 +13,7 @@ from ai_harness.planner.planner import Planner
 from ai_harness.providers.ollama import OllamaProvider
 from ai_harness.routing.registry import available_models, load_registry
 from ai_harness.workers.codex_app_server import CodexAppServer
+from ai_harness.tracking.run_tracker import RunTracker
 
 app = typer.Typer(no_args_is_help=False)
 ROOT = Path(__file__).resolve().parents[3]
@@ -32,7 +33,7 @@ async def setup(sink):
     try:
         confirmed = await worker.models()
         models = available_models(load_registry(ROOT / 'config' / 'models.json'), confirmed)
-        return ApplicationService(make_planner(), worker, models, sink, max_tasks=settings.max_tasks, context_budget=settings.context_budget), worker
+        return ApplicationService(make_planner(), worker, models, sink, max_tasks=settings.max_tasks, context_budget=settings.context_budget, tracker=RunTracker(settings.storage_path)), worker
     except BaseException:
         await worker.close()
         raise
@@ -106,6 +107,12 @@ def models() -> None:
 @app.command('config')
 def show_config() -> None:
     typer.echo(str(load_settings()))
+
+
+@app.command()
+def stats() -> None:
+    """Display recorded per-project, per-run and per-model task usage."""
+    typer.echo(json.dumps(RunTracker(load_settings().storage_path).statistics(), ensure_ascii=False, indent=2))
 
 
 @app.callback(invoke_without_command=True)
