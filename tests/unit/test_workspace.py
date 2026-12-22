@@ -69,3 +69,13 @@ class WorkspaceTests(unittest.TestCase):
         (workspace / 'ignored').mkdir()
         self.assertEqual([p.name for p in discover_projects(workspace)], ['one'])
         self.assertEqual(discover_projects(workspace, harness_root=project), [])
+
+    def test_non_git_ignore_rules_fail_closed_and_symlink_secrets(self):
+        (self.root / 'AGENTS.md').write_text('project')
+        (self.root / '.gitignore').write_text('AGENTS.md\n')
+        self.assertEqual(collect_context(load_project(self.root), 'auto').project_instructions, '')
+        (self.root / '.gitignore').unlink()
+        (self.root / '.env.secret').write_text('token=secret')
+        (self.root / 'AGENTS.md').unlink()
+        (self.root / 'AGENTS.md').symlink_to(self.root / '.env.secret')
+        self.assertEqual(collect_context(load_project(self.root), 'auto').project_instructions, '')

@@ -29,19 +29,26 @@ def _allowed(root: Path, path: Path, exclude: tuple[str, ...]) -> bool:
         resolved = path.resolve(strict=True)
     except (ValueError, OSError):
         return False
-    if not resolved.is_relative_to(root) or any(p in EXCLUDED or p.startswith('.env.') for p in rel.parts):
+    if not resolved.is_relative_to(root):
         return False
-    if any(fnmatch.fnmatch(rel.as_posix(), pattern) for pattern in exclude):
+    resolved_rel = resolved.relative_to(root)
+    if any(p in EXCLUDED or p.startswith('.env.') for p in (*rel.parts, *resolved_rel.parts)):
+        return False
+    if any(fnmatch.fnmatch(rel.as_posix(), pattern) or fnmatch.fnmatch(resolved_rel.as_posix(), pattern) for pattern in exclude):
         return False
     try:
-        result = subprocess.run(['git', '-C', str(root), 'check-ignore', '-q', '--', str(rel)], capture_output=True, check=False)
+        result = subprocess.run(['git', '-C', str(root), 'check-ignore', '--no-index', '-q', '--', str(rel)], capture_output=True, check=False)
     except OSError:
         # Fail closed if ignore rules cannot be consulted.
         return False
-    # 128 means not a Git repository. Its files cannot have Git ignore rules enforced.
-    if result.returncode not in (1, 128):
-        return False
-    return True
+    if result.returncode == 128:
+        # Without a repository Git cannot evaluate ignore rules. If any ignore
+        # file applies, refuse the file rather than silently bypassing it.
+        for directory in (root, *(root / part for part in rel.parents if part != Path('.'))):
+            if (directory / '.gitignore').is_file():
+                return False
+        return True
+    return result.returncode == 1
 
 
 def _read(root: Path, path: Path, remaining: int, exclude: tuple[str, ...]) -> str:
