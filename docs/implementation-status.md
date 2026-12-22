@@ -21,7 +21,7 @@
 - Context 설정의 제외 규칙을 계획과 task별 Context 수집에 연결하고 해당 target의 AGENTS 지시만 Worker에 전달한다. 변경: `application/service.py`, `cli/app.py`, `tests/integration/test_service.py`.
 - 기존 모델 조회는 `cx models --refresh`, TUI `/models refresh`에서 실제 서버의 ID·모델명·effort를 조회한다. 실행 후보는 활성 설정과 서버의 정확한 일치만 허용한다. 캐시는 조회용이며 실행 시 다시 확인한다.
 - 기존 실행 기록은 프롬프트·출력·명령·권한 상세 대신 제한된 메타데이터를 저장한다. 저장된 계획은 재실행용이 아니다.
-- 현재 Mock 테스트: pytest 43개 통과, Pyright 오류 0개. 사용자가 일반 Mac 터미널에서 `cx --help`, `cx models`를 확인했다. 실제 추론, App Server의 model/list 및 권한 처리는 확인하지 않았다.
+- 현재 Mock 테스트: pytest 45개 통과, Pyright 오류 0개. 사용자가 일반 Mac 터미널에서 `cx --help`, `cx models`를 확인했다. 실제 추론, App Server의 model/list 및 권한 처리는 확인하지 않았다.
 - 이 샌드박스에서 App Server는 Codex 상태 DB 접근 거부로 시작되지 않았다. 기존 샌드박스 외 실행 요청은 `sandbox_approval: false`에 의해 자동 거절되었다. 동일 권한 요청을 반복하지 않는다.
 
 - Worker thread 시작 중 취소 요청을 보존해 turn ID 확인 후 interrupt한다. 계획 실패는 사용자 원문 없이 상태·확인 가능한 사용량과 경과 시간으로 기록한다. 변경: `workers/codex_app_server.py`, `application/service.py`, 관련 Mock 테스트. 설정 기본 Ollama 모델은 요청된 `qwen3:8b`이며 설치와 추론은 미검증이다.
@@ -33,3 +33,4 @@
 - CLI는 기본 target 미지정 시 현재 위치에서 target을 추론하고, `--target auto`는 명시적으로 auto를 유지한다. 관련 Mock 테스트와 TUI 전체 흐름 검증을 추가했다. 변경: `cli/app.py`, `tests/unit/test_cli_tui.py`, `tests/integration/test_service.py`.
 - task별 target과 실행 시간을 결과에 기록하고, 토큰 이벤트마다 스냅샷을 저장한다. 실행 중 Context 오류 및 task 취소 예외 시 이전 결과·확인된 사용량을 보존하며 모델·프로젝트·Run별 합계는 누락값 개수도 표시한다. 변경: `application/service.py`, `models/result.py`, `tracking/run_tracker.py`, CLI/TUI stats 및 테스트.
 - TUI 메뉴 마우스 선택, 입력창 자동/수동 높이, 로그 페이지 이동, `/continue` 및 제한된 `/load`를 추가했다. `/load`는 파일을 입력창에 넣어 검토하게 하며 프로젝트 외부·제외·민감·대용량 파일을 거부한다. 변경: `chat/tui.py`, `context/manager.py`, 관련 테스트.
+- Planning 도중 취소 시 진행 중 HTTP 요청은 timeout/반환까지 계속될 수 있으나 응답 계획은 폐기한다. 실행 직전 모델 취소 또는 검증 실패도 실패·skipped 결과로 저장한다. Mock 테스트로 Worker 미실행과 기록을 검증했다.

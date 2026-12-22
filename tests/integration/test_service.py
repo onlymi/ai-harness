@@ -309,3 +309,53 @@ def test_context_failure_during_execution_persists_previous_usage(monkeypatch, t
         assert json.loads((directory / 'result.json').read_text())['status'] == 'failed'
         assert json.loads((directory / 'usage.json').read_text())['tasks']['T1']['input_tokens'] == 7
     asyncio.run(run())
+
+
+def test_revocation_records_failed_run(tmp_path):
+    from ai_harness.tracking.run_tracker import RunTracker
+    async def run():
+        (tmp_path / '.harness.toml').write_text('[project]\nname="X"\n[targets.shared]\npath="."\n')
+        system = tmp_path / 'prompt'
+        system.write_text('system')
+        current = {'mock': {'medium'}}
+        async def refresh():
+            return dict(current)
+        events = []
+        async def sink(event):
+            events.append(event.type)
+        service = ApplicationService(Planner(Provider(), system), Worker(), dict(current), sink, tracker=RunTracker(tmp_path / 'runs'), refresh_models=refresh)
+        prepared = await service.prepare(Request(tmp_path, 'request'))
+        await service.approve(prepared)
+        current.clear()
+        with pytest.raises(ValueError):
+            await service.execute(prepared)
+        record = json.loads((tmp_path / 'runs' / prepared.project_id / prepared.run_id / 'result.json').read_text())
+        assert record['status'] == 'failed' and all(t['status'] == 'skipped' for t in record['tasks'])
+        assert events[-1] == 'RunFailed'
+    asyncio.run(run())
+
+
+def test_cancelling_during_planning_discards_returned_plan(tmp_path):
+    import threading
+    async def run():
+        (tmp_path / '.harness.toml').write_text('[project]\nname="X"\n[targets.shared]\npath="."\n')
+        system = tmp_path / 'prompt'
+        system.write_text('system')
+        entered, release = threading.Event(), threading.Event()
+        class SlowProvider(Provider):
+            def generate(self, system, user, schema):
+                entered.set()
+                assert release.wait(2)
+                return super().generate(system, user, schema)
+        async def sink(event):
+            pass
+        worker = Worker()
+        service = ApplicationService(Planner(SlowProvider(), system), worker, {'mock': {'medium'}}, sink)
+        pending = asyncio.create_task(service.prepare(Request(tmp_path, 'request')))
+        assert await asyncio.to_thread(entered.wait, 2)
+        await service.cancel()
+        release.set()
+        with pytest.raises(RuntimeError, match='Planning cancelled'):
+            await pending
+        assert not worker.calls
+    asyncio.run(run())
