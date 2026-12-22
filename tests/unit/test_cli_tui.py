@@ -180,3 +180,26 @@ def test_explicit_mock_mode_does_not_use_app_server(tmp_path):
         assert result.status == 'completed' and '[MOCK]' in result.tasks[0].output
         assert not (tmp_path / '.runs').exists()
     asyncio.run(run())
+
+
+def test_failed_run_does_not_start_pending_queue(tmp_path):
+    from types import SimpleNamespace
+    from typing import cast
+    from ai_harness.application.service import ApplicationService, PreparedPlan
+    from ai_harness.execution.request_queue import Request
+    async def run():
+        class FakeService:
+            async def approve(self, prepared):
+                pass
+            async def execute(self, prepared):
+                return SimpleNamespace(status='failed', tasks=[])
+        ui = HarnessTUI()
+        ui.service = cast(ApplicationService, FakeService())
+        prepared = cast(PreparedPlan, SimpleNamespace(request=Request(tmp_path, 'first')))
+        ui.prepared = prepared
+        ui.menu_selected = True
+        ui.queue.add(Request(tmp_path, 'second'))
+        await ui.choose()
+        assert ui.queue.items()[0].prompt == 'second'
+        assert 'Queue paused' in ui.log.text
+    asyncio.run(run())

@@ -54,3 +54,14 @@ def test_cancellation_during_thread_start_is_forwarded(tmp_path):
         finally:
             await worker.close()
     asyncio.run(run())
+
+
+def test_app_server_exit_before_initialize_is_reported():
+    import pytest
+    from ai_harness.workers.jsonrpc import JsonRpcError
+    async def run():
+        worker = CodexAppServer((sys.executable, '-c', 'raise SystemExit(3)'))
+        with pytest.raises((JsonRpcError, BrokenPipeError, ConnectionResetError)):
+            await asyncio.wait_for(worker.start(), 3)
+        assert worker.process is None
+    asyncio.run(run())
